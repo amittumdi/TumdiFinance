@@ -589,12 +589,16 @@ struct CurrencyToggleButton: View {
             currencyRaw = (currency == .eur) ? AppCurrency.inr.rawValue : AppCurrency.eur.rawValue
         } label: {
             Text(currency.rawValue)
-                .font(.caption.bold())
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.accentColor.opacity(0.14), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderedProminent)
+        .tint(Color.accentColor.opacity(0.16))
+        .accessibilityLabel("Currency: \(currency.rawValue). Tap to switch currency")
     }
 }
 

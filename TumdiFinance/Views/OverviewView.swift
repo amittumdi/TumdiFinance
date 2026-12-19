@@ -59,7 +59,7 @@ struct OverviewView: View {
     private func categoryTotalEUR(_ category: CategoryDefinition) -> Double {
         let base = expenses
             .filter { $0.categoryId == category.id }
-            .reduce(0) { $0 + $1.monthlyAmountEUR }
+            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
         return base + syncedExtraEUR(for: category)
     }
 
@@ -145,7 +145,7 @@ struct OverviewView: View {
             )
             .navigationTitle("Overview")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     CurrencyToggleButton(currencyRaw: $currencyRaw)
                 }
                 ToolbarItem(placement: .topBarTrailing) {

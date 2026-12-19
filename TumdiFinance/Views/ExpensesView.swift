@@ -380,7 +380,7 @@ struct ExpensesView: View {
             }
             .navigationTitle("Monthly Budget")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     CurrencyToggleButton(currencyRaw: $currencyRaw)
                 }
                 ToolbarItem(placement: .topBarTrailing) {

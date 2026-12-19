@@ -226,7 +226,7 @@ struct CreditsView: View {
             }
             .navigationTitle("Credits (\(loans.count))")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     CurrencyToggleButton(currencyRaw: $currencyRaw)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
