@@ -60,6 +60,46 @@ enum InvestmentPresets {
     ]
 }
 
+// MARK: - German Credit Institutes Catalog
+enum GermanCreditInstitutes {
+    static let presets: [String] = [
+        "Sparkasse",
+        "Volksbank / Raiffeisenbank",
+        "ING-DiBa",
+        "Deutsche Bank",
+        "Commerzbank",
+        "DKB (Deutsche Kreditbank)",
+        "Postbank",
+        "HypoVereinsbank (UniCredit)",
+        "Santander Consumer Bank",
+        "Targobank",
+        "Consors Finanz",
+        "KfW (Kreditanstalt für Wiederaufbau)",
+        "Interhyp",
+        "Dr. Klein",
+        "Allianz Baufinanzierung",
+        "Schwäbisch Hall",
+        "Wüstenrot",
+        "VW Bank / Audi Bank",
+        "BMW Bank",
+        "Mercedes-Benz Bank",
+        "Other (Enter Manually)"
+    ]
+
+    static let fixedRateOptions: [Int] = [5, 10, 15, 20, 25, 30]
+}
+
+// MARK: - Credit Purpose Types
+enum CreditPurpose: String, CaseIterable, Identifiable {
+    case houseCredit = "House Credit (Baufinanzierung)"
+    case standardCredit = "General / Car / Other Credit"
+
+    var id: String { rawValue }
+    var shortLabel: String {
+        self == .houseCredit ? "House Credit" : "Standard Credit"
+    }
+}
+
 // MARK: - SwiftData Models (100% Local On-Device, cloudKitDatabase: .none)
 
 @Model
@@ -152,40 +192,95 @@ struct AmortizationRow: Identifiable {
 final class LoanItem {
     @Attribute(.unique) var id: UUID
     var name: String
+    var instituteName: String
+    var purposeRaw: String // CreditPurpose.rawValue
     var principalEUR: Double
     var annualInterestRate: Double
     var monthlyEMI_EUR: Double
     var startDate: Date
     var durationMonths: Int
+    var isFullyAmortizing: Bool // Volltilger (Fully Amortizing) vs. Fixed-Rate Period (Zinsbindung)
+    var fixedInterestYears: Int // Used when isFullyAmortizing == false (e.g., 5, 10, 15, 20)
 
     init(
         id: UUID = UUID(),
         name: String,
+        instituteName: String = "Sparkasse",
+        purposeRaw: String = CreditPurpose.standardCredit.rawValue,
         principalEUR: Double,
         annualInterestRate: Double,
         monthlyEMI_EUR: Double,
         startDate: Date,
-        durationMonths: Int
+        durationMonths: Int,
+        isFullyAmortizing: Bool = true,
+        fixedInterestYears: Int = 10
     ) {
         self.id = id
         self.name = name
+        self.instituteName = instituteName
+        self.purposeRaw = purposeRaw
         self.principalEUR = principalEUR
         self.annualInterestRate = annualInterestRate
         self.monthlyEMI_EUR = monthlyEMI_EUR
         self.startDate = startDate
         self.durationMonths = durationMonths
+        self.isFullyAmortizing = isFullyAmortizing
+        self.fixedInterestYears = fixedInterestYears
+    }
+
+    var purpose: CreditPurpose {
+        get { CreditPurpose(rawValue: purposeRaw) ?? .standardCredit }
+        set { purposeRaw = newValue.rawValue }
+    }
+
+    var isHouseCredit: Bool {
+        purpose == .houseCredit
+    }
+
+    /// Current monthly interest portion (Zinsanteil) for the active month
+    var currentMonthlyInterestEUR: Double {
+        let monthlyRate = annualInterestRate / 12.0
+        return min(monthlyEMI_EUR, currentRemainingBalanceEUR * monthlyRate)
+    }
+
+    /// Current monthly principal / amortization portion (Tilgungsanteil)
+    var currentMonthlyPrincipalEUR: Double {
+        max(0, monthlyEMI_EUR - currentMonthlyInterestEUR)
+    }
+
+    /// For House Credits: Interest counts as House Expense (rent/interest cost); Principal counts as Investment (equity buildup)
+    var houseExpenseAllocationEUR: Double {
+        isHouseCredit ? currentMonthlyInterestEUR : 0
+    }
+
+    var investmentAllocationEUR: Double {
+        isHouseCredit ? currentMonthlyPrincipalEUR : 0
+    }
+
+    /// For Standard Credits: Full EMI is counted as Credit / Loan EMI outflow
+    var standardEMIAllocationEUR: Double {
+        isHouseCredit ? 0 : monthlyEMI_EUR
     }
 
     var endDate: Date {
         Calendar.current.date(byAdding: .month, value: durationMonths, to: startDate) ?? startDate
     }
 
+    var fixedRateEndDate: Date {
+        Calendar.current.date(byAdding: .year, value: max(fixedInterestYears, 1), to: startDate) ?? endDate
+    }
+
+    var repaymentTypeBadge: String {
+        isFullyAmortizing ? "Fully Amortizing (Volltilger)" : "Fixed Rate • \(fixedInterestYears) yrs"
+    }
+
     var amortizationSchedule: [AmortizationRow] {
         var rows: [AmortizationRow] = []
         var balance = principalEUR
         let monthlyRate = annualInterestRate / 12.0
+        let totalMonths = isFullyAmortizing ? max(durationMonths, 1) : max(fixedInterestYears * 12, 1)
 
-        for m in 1...max(durationMonths, 1) {
+        for m in 1...totalMonths {
             guard balance > 0.01 else { break }
             let interest = balance * monthlyRate
             let principalPaid = min(balance, max(monthlyEMI_EUR - interest, 0))
@@ -205,6 +300,12 @@ final class LoanItem {
         return rows
     }
 
+    /// Remaining debt at the end of the fixed-rate period (Restschuld)
+    var balloonBalanceAtFixedEndEUR: Double {
+        if isFullyAmortizing { return 0 }
+        return amortizationSchedule.last?.remainingBalance ?? principalEUR
+    }
+
     var totalInterestEUR: Double {
         amortizationSchedule.reduce(0) { $0 + $1.interest }
     }
@@ -213,7 +314,9 @@ final class LoanItem {
         let monthsElapsed = max(0, Calendar.current.dateComponents([.month], from: startDate, to: .now).month ?? 0)
         if monthsElapsed == 0 { return principalEUR }
         let schedule = amortizationSchedule
-        if monthsElapsed >= schedule.count { return 0 }
+        if monthsElapsed >= schedule.count {
+            return isFullyAmortizing ? 0 : (schedule.last?.remainingBalance ?? 0)
+        }
         return schedule[monthsElapsed - 1].remainingBalance
     }
 }
@@ -304,9 +407,8 @@ enum LaunchDummySeedData {
                 ("iShares Core MSCI World UCITS ETF (Sample)", catInvestments, 1000.00, "ETF"),
                 ("Vanguard FTSE All-World UCITS ETF (Sample)", catInvestments, 500.00, "ETF"),
                 ("Xetra-Gold ETC (Sample)", catInvestments, 250.00, "Gold ETC"),
-                ("House Rent / Mortgage (Sample)", catHouse, 1450.00, "Housing"),
                 ("Utility Bills — Electricity, Heating & Water (Sample)", catHouse, 240.00, "Utilities"),
-                ("Car Lease, Fuel & Maintenance (Sample)", catCar, 420.00, "Auto"),
+                ("Fuel, Insurance & Maintenance (Sample)", catCar, 220.00, "Auto"),
                 ("Streaming, Cloud & Software Subscriptions (Sample)", catSubscriptions, 65.00, "Subscriptions"),
                 ("Health, Liability & Household Insurances (Sample)", catInsurance, 190.00, "Insurance"),
                 ("Holiday & Travel Savings (Sample)", catHolidays, 300.00, "Travel"),
@@ -332,12 +434,16 @@ enum LaunchDummySeedData {
             let carStart = Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 1)) ?? .now
             context.insert(
                 LoanItem(
-                    name: "Sample Car Loan (Volltilger)",
+                    name: "Sample Car Loan",
+                    instituteName: "VW Bank / Audi Bank",
+                    purposeRaw: CreditPurpose.standardCredit.rawValue,
                     principalEUR: 35000.00,
                     annualInterestRate: 0.04892,
                     monthlyEMI_EUR: 441.30,
                     startDate: carStart,
-                    durationMonths: 96
+                    durationMonths: 96,
+                    isFullyAmortizing: true,
+                    fixedInterestYears: 8
                 )
             )
 
@@ -345,11 +451,15 @@ enum LaunchDummySeedData {
             context.insert(
                 LoanItem(
                     name: "Sample Home Mortgage",
+                    instituteName: "ING-DiBa",
+                    purposeRaw: CreditPurpose.houseCredit.rawValue,
                     principalEUR: 420000.00,
                     annualInterestRate: 0.035,
                     monthlyEMI_EUR: 1890.00,
                     startDate: homeStart,
-                    durationMonths: 240
+                    durationMonths: 240,
+                    isFullyAmortizing: false,
+                    fixedInterestYears: 15
                 )
             )
         }

@@ -6,6 +6,7 @@ struct ExpensesView: View {
     @Query(sort: \IncomeItem.title) private var incomes: [IncomeItem]
     @Query(sort: \CategoryDefinition.sortOrder) private var categories: [CategoryDefinition]
     @Query(sort: \ExpenseItem.title) private var expenses: [ExpenseItem]
+    @Query(sort: \LoanItem.principalEUR, order: .reverse) private var loans: [LoanItem]
 
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
@@ -25,8 +26,31 @@ struct ExpensesView: View {
         incomes.reduce(0) { $0 + $1.monthlyAmountEUR }
     }
 
-    private var totalOutflowEUR: Double {
+    // Standard (non-house) credit EMIs
+    private var standardCreditEMIsEUR: Double {
+        loans.reduce(0) { $0 + $1.standardEMIAllocationEUR }
+    }
+
+    // House credit interest -> House Expenses; House credit principal -> Investment
+    private var houseCreditInterestEUR: Double {
+        loans.reduce(0) { $0 + $1.houseExpenseAllocationEUR }
+    }
+
+    private var houseCreditPrincipalEUR: Double {
+        loans.reduce(0) { $0 + $1.investmentAllocationEUR }
+    }
+
+    // Combined EMI across all credits (displayed in summary & synced section)
+    private var combinedCreditEMIsEUR: Double {
+        loans.reduce(0) { $0 + $1.monthlyEMI_EUR }
+    }
+
+    private var totalExpenseEntriesEUR: Double {
         expenses.reduce(0) { $0 + $1.monthlyAmountEUR }
+    }
+
+    private var totalOutflowEUR: Double {
+        totalExpenseEntriesEUR + combinedCreditEMIsEUR
     }
 
     private var netCashflowEUR: Double {
@@ -35,6 +59,17 @@ struct ExpensesView: View {
 
     private var isDeficit: Bool {
         totalOutflowEUR > totalInflowEUR
+    }
+
+    private func extraSyncedAmountEUR(for category: CategoryDefinition) -> Double {
+        if category.isInvestmentCategory {
+            return houseCreditPrincipalEUR
+        }
+        let lower = category.name.lowercased()
+        if lower.contains("house") || lower.contains("home") || lower.contains("housing") {
+            return houseCreditInterestEUR
+        }
+        return 0
     }
 
     var body: some View {
@@ -55,7 +90,7 @@ struct ExpensesView: View {
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text("Monthly Outflow")
+                                Text("Monthly Outflow (incl. EMIs)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Text(MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate))
@@ -85,7 +120,7 @@ struct ExpensesView: View {
                                     Text("Warning: Outflow Exceeds Inflow")
                                         .font(.subheadline.bold())
                                         .foregroundStyle(.red)
-                                    Text("Your monthly expenses & investments exceed your monthly income by \(MoneyFormatter.format(abs(netCashflowEUR), currency: currency, eurToInr: marketService.eurInrRate)). Adjust amounts in-place to balance your budget.")
+                                    Text("Your monthly expenses, investments & credit EMIs exceed your monthly income by \(MoneyFormatter.format(abs(netCashflowEUR), currency: currency, eurToInr: marketService.eurInrRate)). Adjust amounts in-place to balance your budget.")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -101,7 +136,62 @@ struct ExpensesView: View {
                     .padding(.vertical, 4)
                 }
 
-                // 2. Editable Monthly Inflows (Salaries, Kindergeld, Subsidies)
+                // 2. Auto-Synced Combined Credit EMIs (from Credits Tab)
+                if !loans.isEmpty {
+                    Section {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Combined Credit EMIs")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(loans.count) active credit\(loans.count == 1 ? "" : "s") synced from Credits tab")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(MoneyFormatter.format(combinedCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.purple)
+                                .monospacedDigit()
+                        }
+
+                        ForEach(loans) { loan in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(loan.name)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Text("\(loan.instituteName) • \(loan.purpose.shortLabel)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(MoneyFormatter.format(loan.monthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                if loan.isHouseCredit {
+                                    Text("Interest \(MoneyFormatter.format(loan.currentMonthlyInterestEUR, currency: currency, eurToInr: marketService.eurInrRate)) → House Expenses • Principal \(MoneyFormatter.format(loan.currentMonthlyPrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate)) → Investment")
+                                        .font(.caption2)
+                                        .foregroundStyle(.blue)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    } header: {
+                        HStack {
+                            Label("Credits / Loan EMIs (Auto-Synced)", systemImage: "creditcard.fill")
+                                .foregroundStyle(.purple)
+                            Spacer()
+                            Text(MoneyFormatter.format(combinedCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                .font(.caption.bold())
+                                .monospacedDigit()
+                        }
+                    }
+                }
+
+                // 3. Editable Monthly Inflows (Salaries, Kindergeld, Subsidies)
                 Section {
                     ForEach(incomes) { item in
                         Button {
@@ -142,12 +232,48 @@ struct ExpensesView: View {
                     }
                 }
 
-                // 3. Editable Outflow Categories (Including Custom Categories & ETF/Gold ETCs)
+                // 4. Editable Outflow Categories (Including House Credit Interest -> House & Principal -> Investment)
                 ForEach(categories) { cat in
                     let catItems = expenses.filter { $0.categoryId == cat.id }
-                    let catSum = catItems.reduce(0) { $0 + $1.monthlyAmountEUR }
+                    let baseSum = catItems.reduce(0) { $0 + $1.monthlyAmountEUR }
+                    let syncedExtra = extraSyncedAmountEUR(for: cat)
+                    let catSum = baseSum + syncedExtra
 
                     Section {
+                        if cat.isInvestmentCategory && houseCreditPrincipalEUR > 0 {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("House Credit Principal / Tilgung (Auto-Synced)")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.green)
+                                    Text("Equity principal portion from House Credit")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(MoneyFormatter.format(houseCreditPrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.green)
+                                    .monospacedDigit()
+                            }
+                        } else if syncedExtra > 0 {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("House Credit Interest / Rent Cost (Auto-Synced)")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.blue)
+                                    Text("Interest portion from House Credit")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(MoneyFormatter.format(syncedExtra, currency: currency, eurToInr: marketService.eurInrRate))
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.blue)
+                                    .monospacedDigit()
+                            }
+                        }
+
                         ForEach(catItems) { item in
                             Button {
                                 editingExpense = item
