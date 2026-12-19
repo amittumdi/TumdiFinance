@@ -501,3 +501,26 @@ extension Color {
         self.init(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
     }
 }
+
+
+// MARK: - Shared Currency Toggle Button
+struct CurrencyToggleButton: View {
+    @Binding var currencyRaw: String
+
+    private var currency: AppCurrency {
+        AppCurrency(rawValue: currencyRaw) ?? .eur
+    }
+
+    var body: some View {
+        Button {
+            currencyRaw = (currency == .eur) ? AppCurrency.inr.rawValue : AppCurrency.eur.rawValue
+        } label: {
+            Text(currency.rawValue)
+                .font(.caption.bold())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.accentColor.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}

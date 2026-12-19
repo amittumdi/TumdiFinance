@@ -4,7 +4,7 @@ struct RetirementView: View {
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
 
-    @State private var currentAge: Double = 41
+    @State private var currentAge: Double = 42
     @State private var retirementAge: Double = 45
     @State private var lifeExpectancy: Double = 99
     @State private var monthlyNeedTodayEUR: Double = 2500
