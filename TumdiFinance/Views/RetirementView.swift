@@ -1,6 +1,11 @@
 import SwiftUI
+import SwiftData
 
 struct RetirementView: View {
+    @Query(sort: \CategoryDefinition.sortOrder) private var categories: [CategoryDefinition]
+    @Query(sort: \ExpenseItem.title) private var expenses: [ExpenseItem]
+    @Query(sort: \LoanItem.principalEUR, order: .reverse) private var loans: [LoanItem]
+
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
 
@@ -15,6 +20,13 @@ struct RetirementView: View {
     private var currency: AppCurrency { AppCurrency(rawValue: currencyRaw) ?? .eur }
     private var yearsToRetire: Double { max(0, retirementAge - currentAge) }
     private var yearsInRetirement: Double { max(1, lifeExpectancy - retirementAge) }
+
+    private var currentMonthlyInvestmentEUR: Double {
+        let invCatIDs = Set(categories.filter { $0.isInvestmentCategory }.map { $0.id })
+        let baseInv = expenses.filter { invCatIDs.contains($0.categoryId) }.reduce(0) { $0 + $1.monthlyAmountEUR }
+        let housePrincipal = loans.filter { $0.isHouseCredit }.reduce(0) { $0 + $1.investmentAllocationEUR }
+        return baseInv + housePrincipal
+    }
 
     private var inflatedMonthlyNeed: Double {
         monthlyNeedTodayEUR * pow(1 + inflationPct / 100.0, yearsToRetire)
@@ -35,6 +47,17 @@ struct RetirementView: View {
         requiredCorpusAtRetirement / pow(1 + preReturnPct / 100.0, yearsToRetire)
     }
 
+    private var requiredMonthlyContributionEUR: Double {
+        let months = max(1.0, yearsToRetire * 12.0)
+        let rm = (preReturnPct / 100.0) / 12.0
+        if rm <= 0.00001 { return requiredCorpusAtRetirement / months }
+        return requiredCorpusAtRetirement * rm / (pow(1 + rm, months) - 1)
+    }
+
+    private var monthlyGapEUR: Double {
+        requiredMonthlyContributionEUR - currentMonthlyInvestmentEUR
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -50,6 +73,23 @@ struct RetirementView: View {
                     LabeledContent("Equivalent Lump Sum Today") {
                         Text(MoneyFormatter.format(corpusNeededToday, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                             .font(.headline).foregroundStyle(.green).monospacedDigit()
+                    }
+                }
+
+                Section("Savings Target vs. Current Monthly Budget") {
+                    LabeledContent("Current Monthly Investing") {
+                        Text(MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.headline).foregroundStyle(.green).monospacedDigit()
+                    }
+                    LabeledContent("Required Monthly Savings") {
+                        Text(MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.headline).monospacedDigit()
+                    }
+                    LabeledContent(monthlyGapEUR > 0 ? "Monthly Gap to Close" : "Monthly Surplus") {
+                        Text(MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.headline.bold())
+                            .foregroundStyle(monthlyGapEUR > 0 ? .orange : .green)
+                            .monospacedDigit()
                     }
                 }
 

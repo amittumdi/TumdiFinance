@@ -316,21 +316,23 @@ struct ExpensesView: View {
             .navigationTitle("Monthly Budget")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        CurrencyToggleButton(currencyRaw: $currencyRaw)
+                    CurrencyToggleButton(currencyRaw: $currencyRaw)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 12) {
                         Button {
                             showAddCategory = true
                         } label: {
-                            Label("Category", systemImage: "folder.badge.plus")
-                                .font(.caption.bold())
+                            Image(systemName: "folder.badge.plus")
                         }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showAddExpense = true
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
+                        .accessibilityLabel("Add Category")
+
+                        Button {
+                            showAddExpense = true
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                        }
+                        .accessibilityLabel("Add Expense")
                     }
                 }
             }
@@ -657,20 +659,20 @@ private struct AddCategorySheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") {
-                        let trimmed = name.trimmingCharacters(in: .whitespaces)
-                        if !trimmed.isEmpty {
-                            onCreate(
-                                CategoryDefinition(
-                                    name: trimmed,
-                                    symbolName: selectedSymbol,
-                                    colorHex: selectedHex,
-                                    isInvestmentCategory: isInvestment,
-                                    sortOrder: nextOrder
-                                )
+                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        onCreate(
+                            CategoryDefinition(
+                                name: trimmed,
+                                symbolName: selectedSymbol,
+                                colorHex: selectedHex,
+                                isInvestmentCategory: isInvestment,
+                                sortOrder: nextOrder
                             )
-                            dismiss()
-                        }
+                        )
+                        dismiss()
                     }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

@@ -201,6 +201,8 @@ final class LoanItem {
     var durationMonths: Int
     var isFullyAmortizing: Bool // Volltilger (Fully Amortizing) vs. Fixed-Rate Period (Zinsbindung)
     var fixedInterestYears: Int // Used when isFullyAmortizing == false (e.g., 5, 10, 15, 20)
+    var annualSondertilgungEUR: Double = 0.0 // Optional annual special principal repayment (Sondertilgung)
+    var postFixedRefinanceRate: Double = 0.035 // Hypothetical interest rate after Zinsbindung ends
 
     init(
         id: UUID = UUID(),
@@ -213,7 +215,9 @@ final class LoanItem {
         startDate: Date,
         durationMonths: Int,
         isFullyAmortizing: Bool = true,
-        fixedInterestYears: Int = 10
+        fixedInterestYears: Int = 10,
+        annualSondertilgungEUR: Double = 0.0,
+        postFixedRefinanceRate: Double = 0.035
     ) {
         self.id = id
         self.name = name
@@ -226,6 +230,8 @@ final class LoanItem {
         self.durationMonths = durationMonths
         self.isFullyAmortizing = isFullyAmortizing
         self.fixedInterestYears = fixedInterestYears
+        self.annualSondertilgungEUR = annualSondertilgungEUR
+        self.postFixedRefinanceRate = postFixedRefinanceRate
     }
 
     var purpose: CreditPurpose {
@@ -283,7 +289,11 @@ final class LoanItem {
         for m in 1...totalMonths {
             guard balance > 0.01 else { break }
             let interest = balance * monthlyRate
-            let principalPaid = min(balance, max(monthlyEMI_EUR - interest, 0))
+            var principalPaid = min(balance, max(monthlyEMI_EUR - interest, 0))
+            if annualSondertilgungEUR > 0 && m % 12 == 0 {
+                let extra = min(max(0, balance - principalPaid), annualSondertilgungEUR)
+                principalPaid += extra
+            }
             balance = max(0, balance - principalPaid)
             let date = Calendar.current.date(byAdding: .month, value: m, to: startDate) ?? startDate
             rows.append(
@@ -326,6 +336,7 @@ final class WealthPillar {
     @Attribute(.unique) var id: UUID
     var name: String
     var category: String
+    var taxBucket: String = "Taxable" // "Taxable", "Tax-Advantaged / Locked", "Real Estate / Equity"
     var currentValueEUR: Double
     var projected2030EUR: Double
 
@@ -333,12 +344,14 @@ final class WealthPillar {
         id: UUID = UUID(),
         name: String,
         category: String,
+        taxBucket: String = "Taxable",
         currentValueEUR: Double,
         projected2030EUR: Double
     ) {
         self.id = id
         self.name = name
         self.category = category
+        self.taxBucket = taxBucket
         self.currentValueEUR = currentValueEUR
         self.projected2030EUR = projected2030EUR
     }
@@ -522,5 +535,124 @@ struct CurrencyToggleButton: View {
                 .background(Color.accentColor.opacity(0.14), in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+// MARK: - Local JSON Backup / Restore DTOs
+struct TumdiFinanceBackupDTO: Codable {
+    let exportedAt: Date
+    let categories: [CategoryDTO]
+    let incomes: [IncomeDTO]
+    let expenses: [ExpenseDTO]
+    let loans: [LoanDTO]
+    let pillars: [WealthPillarDTO]
+
+    struct CategoryDTO: Codable {
+        let id: UUID
+        let name: String
+        let symbolName: String
+        let colorHex: String
+        let isInvestmentCategory: Bool
+        let sortOrder: Int
+    }
+    struct IncomeDTO: Codable {
+        let id: UUID
+        let title: String
+        let sourceGroup: String
+        let monthlyAmountEUR: Double
+    }
+    struct ExpenseDTO: Codable {
+        let id: UUID
+        let title: String
+        let categoryId: UUID
+        let categoryNameSnapshot: String
+        let monthlyAmountEUR: Double
+        let isRecurring: Bool
+        let note: String
+    }
+    struct LoanDTO: Codable {
+        let id: UUID
+        let name: String
+        let instituteName: String
+        let purposeRaw: String
+        let principalEUR: Double
+        let annualInterestRate: Double
+        let monthlyEMI_EUR: Double
+        let startDate: Date
+        let durationMonths: Int
+        let isFullyAmortizing: Bool
+        let fixedInterestYears: Int
+        let annualSondertilgungEUR: Double
+        let postFixedRefinanceRate: Double
+    }
+    struct WealthPillarDTO: Codable {
+        let id: UUID
+        let name: String
+        let category: String
+        let taxBucket: String
+        let currentValueEUR: Double
+        let projected2030EUR: Double
+    }
+}
+
+enum LocalBackupManager {
+    static func exportJSON(context: ModelContext) -> URL? {
+        let categories = (try? context.fetch(FetchDescriptor<CategoryDefinition>())) ?? []
+        let incomes = (try? context.fetch(FetchDescriptor<IncomeItem>())) ?? []
+        let expenses = (try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []
+        let loans = (try? context.fetch(FetchDescriptor<LoanItem>())) ?? []
+        let pillars = (try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []
+
+        let dto = TumdiFinanceBackupDTO(
+            exportedAt: Date(),
+            categories: categories.map { .init(id: $0.id, name: $0.name, symbolName: $0.symbolName, colorHex: $0.colorHex, isInvestmentCategory: $0.isInvestmentCategory, sortOrder: $0.sortOrder) },
+            incomes: incomes.map { .init(id: $0.id, title: $0.title, sourceGroup: $0.sourceGroup, monthlyAmountEUR: $0.monthlyAmountEUR) },
+            expenses: expenses.map { .init(id: $0.id, title: $0.title, categoryId: $0.categoryId, categoryNameSnapshot: $0.categoryNameSnapshot, monthlyAmountEUR: $0.monthlyAmountEUR, isRecurring: $0.isRecurring, note: $0.note) },
+            loans: loans.map { .init(id: $0.id, name: $0.name, instituteName: $0.instituteName, purposeRaw: $0.purposeRaw, principalEUR: $0.principalEUR, annualInterestRate: $0.annualInterestRate, monthlyEMI_EUR: $0.monthlyEMI_EUR, startDate: $0.startDate, durationMonths: $0.durationMonths, isFullyAmortizing: $0.isFullyAmortizing, fixedInterestYears: $0.fixedInterestYears, annualSondertilgungEUR: $0.annualSondertilgungEUR, postFixedRefinanceRate: $0.postFixedRefinanceRate) },
+            pillars: pillars.map { .init(id: $0.id, name: $0.name, category: $0.category, taxBucket: $0.taxBucket, currentValueEUR: $0.currentValueEUR, projected2030EUR: $0.projected2030EUR) }
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(dto) else { return nil }
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("TumdiFinance_Backup.json")
+        try? data.write(to: tempURL, options: .atomic)
+        return tempURL
+    }
+
+    static func importJSON(from url: URL, context: ModelContext) -> Bool {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return false }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let dto = try? decoder.decode(TumdiFinanceBackupDTO.self, from: data) else { return false }
+
+        // Clear existing local records cleanly
+        (try? context.fetch(FetchDescriptor<ExpenseItem>()))?.forEach { context.delete($0) }
+        (try? context.fetch(FetchDescriptor<IncomeItem>()))?.forEach { context.delete($0) }
+        (try? context.fetch(FetchDescriptor<CategoryDefinition>()))?.forEach { context.delete($0) }
+        (try? context.fetch(FetchDescriptor<LoanItem>()))?.forEach { context.delete($0) }
+        (try? context.fetch(FetchDescriptor<WealthPillar>()))?.forEach { context.delete($0) }
+
+        for c in dto.categories {
+            context.insert(CategoryDefinition(id: c.id, name: c.name, symbolName: c.symbolName, colorHex: c.colorHex, isInvestmentCategory: c.isInvestmentCategory, sortOrder: c.sortOrder))
+        }
+        for i in dto.incomes {
+            context.insert(IncomeItem(id: i.id, title: i.title, sourceGroup: i.sourceGroup, monthlyAmountEUR: i.monthlyAmountEUR))
+        }
+        for e in dto.expenses {
+            context.insert(ExpenseItem(id: e.id, title: e.title, categoryId: e.categoryId, categoryNameSnapshot: e.categoryNameSnapshot, monthlyAmountEUR: e.monthlyAmountEUR, isRecurring: e.isRecurring, note: e.note))
+        }
+        for l in dto.loans {
+            context.insert(LoanItem(id: l.id, name: l.name, instituteName: l.instituteName, purposeRaw: l.purposeRaw, principalEUR: l.principalEUR, annualInterestRate: l.annualInterestRate, monthlyEMI_EUR: l.monthlyEMI_EUR, startDate: l.startDate, durationMonths: l.durationMonths, isFullyAmortizing: l.isFullyAmortizing, fixedInterestYears: l.fixedInterestYears, annualSondertilgungEUR: l.annualSondertilgungEUR, postFixedRefinanceRate: l.postFixedRefinanceRate))
+        }
+        for p in dto.pillars {
+            context.insert(WealthPillar(id: p.id, name: p.name, category: p.category, taxBucket: p.taxBucket, currentValueEUR: p.currentValueEUR, projected2030EUR: p.projected2030EUR))
+        }
+        try? context.save()
+        return true
     }
 }

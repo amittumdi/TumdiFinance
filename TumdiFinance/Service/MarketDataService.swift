@@ -1,60 +1,164 @@
 import Foundation
 import Combine
 
-struct WorldIndexSnapshot: Identifiable {
-    let id = UUID()
+struct WorldIndexSnapshot: Identifiable, Codable {
+    let id: UUID
     let symbol: String
     let name: String
     let region: String
     var currentPrice: Double
     var dailyChangePct: Double
+    var ytdReturnPct: Double?
+    var sma200: Double?
+    var distanceFrom52WHighPct: Double?
     var oneYearReturnPct: Double
-    let cagr5Y: Double
-    let cagr10Y: Double
-    let cagr20Y: Double
-    let cagr30Y: Double
+    var cagr5Y: Double?
+    var cagr10Y: Double?
+    var cagr15Y: Double?
+    var cagr20Y: Double?
+    var cagr30Y: Double?
+
+    init(
+        id: UUID = UUID(),
+        symbol: String,
+        name: String,
+        region: String,
+        currentPrice: Double = 0,
+        dailyChangePct: Double = 0,
+        ytdReturnPct: Double? = nil,
+        sma200: Double? = nil,
+        distanceFrom52WHighPct: Double? = nil,
+        oneYearReturnPct: Double = 0,
+        cagr5Y: Double? = nil,
+        cagr10Y: Double? = nil,
+        cagr15Y: Double? = nil,
+        cagr20Y: Double? = nil,
+        cagr30Y: Double? = nil
+    ) {
+        self.id = id
+        self.symbol = symbol
+        self.name = name
+        self.region = region
+        self.currentPrice = currentPrice
+        self.dailyChangePct = dailyChangePct
+        self.ytdReturnPct = ytdReturnPct
+        self.sma200 = sma200
+        self.distanceFrom52WHighPct = distanceFrom52WHighPct
+        self.oneYearReturnPct = oneYearReturnPct
+        self.cagr5Y = cagr5Y
+        self.cagr10Y = cagr10Y
+        self.cagr15Y = cagr15Y
+        self.cagr20Y = cagr20Y
+        self.cagr30Y = cagr30Y
+    }
 }
 
 @MainActor
 final class MarketDataService: ObservableObject {
-    @Published var indices: [WorldIndexSnapshot] = MarketDataService.baselineIndices
+    @Published var indices: [WorldIndexSnapshot] = MarketDataService.initialIndexDefinitions
     @Published var eurInrRate: Double = 98.50
     @Published var isLoading = false
     @Published var lastUpdated: Date?
 
-    /// Historical rolling benchmarks anchored from Index_Comparison sheet
-    static let baselineIndices: [WorldIndexSnapshot] = [
-        WorldIndexSnapshot(symbol: "^GSPC", name: "S&P 500", region: "USA", currentPrice: 5950, dailyChangePct: 0.42, oneYearReturnPct: 18.2, cagr5Y: 13.4, cagr10Y: 11.8, cagr20Y: 9.8, cagr30Y: 9.1),
-        WorldIndexSnapshot(symbol: "^NDX", name: "Nasdaq 100", region: "USA", currentPrice: 21400, dailyChangePct: 0.65, oneYearReturnPct: 24.5, cagr5Y: 17.8, cagr10Y: 16.5, cagr20Y: 14.1, cagr30Y: 12.8),
-        WorldIndexSnapshot(symbol: "^NSEI", name: "NIFTY 50", region: "India", currentPrice: 24650, dailyChangePct: -0.18, oneYearReturnPct: 14.1, cagr5Y: 14.9, cagr10Y: 12.6, cagr20Y: 13.2, cagr30Y: 12.0),
-        WorldIndexSnapshot(symbol: "^BSESN", name: "BSE Sensex 30", region: "India", currentPrice: 81200, dailyChangePct: -0.12, oneYearReturnPct: 13.4, cagr5Y: 14.2, cagr10Y: 12.3, cagr20Y: 12.9, cagr30Y: 12.1),
-        WorldIndexSnapshot(symbol: "URTH", name: "MSCI World", region: "Global", currentPrice: 158.4, dailyChangePct: 0.28, oneYearReturnPct: 15.8, cagr5Y: 11.9, cagr10Y: 10.4, cagr20Y: 8.6, cagr30Y: 8.1),
-        WorldIndexSnapshot(symbol: "EEM", name: "MSCI EM", region: "Emerging", currentPrice: 44.2, dailyChangePct: 0.14, oneYearReturnPct: 9.3, cagr5Y: 4.5, cagr10Y: 5.2, cagr20Y: 6.4, cagr30Y: 6.9),
-        WorldIndexSnapshot(symbol: "^GDAXI", name: "DAX 40", region: "Germany", currentPrice: 20150, dailyChangePct: 0.31, oneYearReturnPct: 16.7, cagr5Y: 9.6, cagr10Y: 7.4, cagr20Y: 7.8, cagr30Y: 7.5)
+    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v10"
+    private let cacheKeyFX = "TumdiFinance_CachedFX_v10"
+    private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v10"
+
+    static let initialIndexDefinitions: [WorldIndexSnapshot] = [
+        WorldIndexSnapshot(symbol: "^GSPC", name: "S&P 500", region: "USA"),
+        WorldIndexSnapshot(symbol: "^NDX", name: "Nasdaq 100", region: "USA"),
+        WorldIndexSnapshot(symbol: "^NSEI", name: "NIFTY 50", region: "India"),
+        WorldIndexSnapshot(symbol: "^BSESN", name: "BSE Sensex 30", region: "India"),
+        WorldIndexSnapshot(symbol: "URTH", name: "MSCI World", region: "Global"),
+        WorldIndexSnapshot(symbol: "EEM", name: "MSCI EM", region: "Emerging"),
+        WorldIndexSnapshot(symbol: "^GDAXI", name: "DAX 40", region: "Germany")
     ]
+
+    init() {
+        loadCache()
+    }
+
+    private func loadCache() {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: cacheKeyIndices),
+           let decoded = try? JSONDecoder().decode([WorldIndexSnapshot].self, from: data),
+           !decoded.isEmpty {
+            self.indices = decoded
+        }
+        let savedFX = defaults.double(forKey: cacheKeyFX)
+        if savedFX > 0 { self.eurInrRate = savedFX }
+        if let ts = defaults.object(forKey: cacheKeyUpdated) as? Date {
+            self.lastUpdated = ts
+        }
+    }
+
+    private func saveCache() {
+        let defaults = UserDefaults.standard
+        if let encoded = try? JSONEncoder().encode(indices) {
+            defaults.set(encoded, forKey: cacheKeyIndices)
+        }
+        defaults.set(eurInrRate, forKey: cacheKeyFX)
+        if let updated = lastUpdated {
+            defaults.set(updated, forKey: cacheKeyUpdated)
+        }
+    }
 
     func refreshLiveQuotes() async {
         isLoading = true
         defer { isLoading = false }
 
-        if let fxQuote = await fetchYahooChart(symbol: "EURINR=X") {
+        if let fxQuote = await fetchLatestPriceAndDailyChange(symbol: "EURINR=X") {
             self.eurInrRate = fxQuote.price
         }
 
         for idx in indices.indices {
             let sym = indices[idx].symbol
-            if let q = await fetchYahooChart(symbol: sym) {
-                indices[idx].currentPrice = q.price
-                indices[idx].dailyChangePct = q.dailyPct
-                indices[idx].oneYearReturnPct = q.yearlyPct
+            if let history = await fetchDailyHistory(symbol: sym, range: "max"), !history.points.isEmpty {
+                let latestPrice = history.regularMarketPrice ?? history.points.last!.close
+                let dailyPct = history.dailyChangePct
+
+                indices[idx].currentPrice = latestPrice
+                indices[idx].dailyChangePct = dailyPct
+                indices[idx].ytdReturnPct = computeYTD(points: history.points, endPrice: latestPrice)
+                indices[idx].sma200 = computeSMA200(points: history.points)
+                indices[idx].distanceFrom52WHighPct = computeDistanceFrom52WHigh(points: history.points, endPrice: latestPrice)
+                indices[idx].oneYearReturnPct = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 1) ?? 0
+                indices[idx].cagr5Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 5)
+                indices[idx].cagr10Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 10)
+                indices[idx].cagr15Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 15)
+                indices[idx].cagr20Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 20)
+                indices[idx].cagr30Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 30)
             }
         }
         lastUpdated = Date()
+        saveCache()
     }
 
-    private func fetchYahooChart(symbol: String) async -> (price: Double, dailyPct: Double, yearlyPct: Double)? {
+    private struct PricePoint {
+        let timestamp: TimeInterval
+        let close: Double
+    }
+
+    private struct HistorySeries {
+        let regularMarketPrice: Double?
+        let dailyChangePct: Double
+        let points: [PricePoint]
+    }
+
+    private func fetchLatestPriceAndDailyChange(symbol: String) async -> (price: Double, dailyPct: Double)? {
+        guard let series = await fetchDailyHistory(symbol: symbol, range: "5d"),
+              let latest = series.regularMarketPrice ?? series.points.last?.close else {
+            return nil
+        }
+        return (latest, series.dailyChangePct)
+    }
+
+    private func fetchDailyHistory(symbol: String, range: String) async -> HistorySeries? {
         let encoded = symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol
-        guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)?interval=1d&range=1y") else { return nil }
+        guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)?interval=1d&range=\(range)") else {
+            return nil
+        }
+
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -62,21 +166,80 @@ final class MarketDataService: ObservableObject {
                   let results = chart["result"] as? [[String: Any]],
                   let first = results.first,
                   let meta = first["meta"] as? [String: Any],
-                  let price = meta["regularMarketPrice"] as? Double else { return nil }
-
-            let prevClose = (meta["previousClose"] as? Double) ?? (meta["chartPreviousClose"] as? Double) ?? price
-            let dailyPct = prevClose > 0 ? ((price - prevClose) / prevClose) * 100.0 : 0
-
-            var yearlyPct = dailyPct
-            if let indicators = first["indicators"] as? [String: Any],
-               let quoteArr = indicators["quote"] as? [[String: Any]],
-               let closes = quoteArr.first?["close"] as? [Double?],
-               let firstValid = closes.compactMap({ $0 }).first, firstValid > 0 {
-                yearlyPct = ((price - firstValid) / firstValid) * 100.0
+                  let timestamps = first["timestamp"] as? [TimeInterval],
+                  let indicators = first["indicators"] as? [String: Any],
+                  let quoteArr = indicators["quote"] as? [[String: Any]],
+                  let closes = quoteArr.first?["close"] as? [Double?] else {
+                return nil
             }
-            return (price, dailyPct, yearlyPct)
+
+            var points: [PricePoint] = []
+            points.reserveCapacity(min(timestamps.count, closes.count))
+            for i in 0..<min(timestamps.count, closes.count) {
+                if let c = closes[i], c.isFinite, c > 0 {
+                    points.append(PricePoint(timestamp: timestamps[i], close: c))
+                }
+            }
+            guard !points.isEmpty else { return nil }
+
+            let latestPrice = (meta["regularMarketPrice"] as? Double) ?? points.last!.close
+            let prevClose = (meta["previousClose"] as? Double) ?? (meta["chartPreviousClose"] as? Double) ?? latestPrice
+            let dailyPct = prevClose > 0 ? ((latestPrice - prevClose) / prevClose) * 100.0 : 0
+
+            return HistorySeries(
+                regularMarketPrice: latestPrice,
+                dailyChangePct: dailyPct,
+                points: points
+            )
         } catch {
             return nil
         }
+    }
+
+    private func computeYTD(points: [PricePoint], endPrice: Double) -> Double? {
+        guard endPrice > 0, !points.isEmpty else { return nil }
+        let cal = Calendar.current
+        let currentYear = cal.component(.year, from: Date())
+        guard let startOfYear = cal.date(from: DateComponents(year: currentYear, month: 1, day: 1)) else { return nil }
+        let startTs = startOfYear.timeIntervalSince1970
+        let anchor = points.last(where: { $0.timestamp < startTs }) ?? points.first(where: { $0.timestamp >= startTs })
+        guard let base = anchor?.close, base > 0 else { return nil }
+        return ((endPrice - base) / base) * 100.0
+    }
+
+    private func computeSMA200(points: [PricePoint]) -> Double? {
+        guard points.count >= 200 else { return nil }
+        let last200 = points.suffix(200)
+        let sum = last200.reduce(0.0) { $0 + $1.close }
+        return sum / 200.0
+    }
+
+    private func computeDistanceFrom52WHigh(points: [PricePoint], endPrice: Double) -> Double? {
+        guard endPrice > 0, !points.isEmpty else { return nil }
+        let oneYearAgoTs = Date().timeIntervalSince1970 - (365.25 * 86400.0)
+        let recent = points.filter { $0.timestamp >= oneYearAgoTs }
+        guard let high52W = recent.map({ $0.close }).max(), high52W > 0 else { return nil }
+        return ((endPrice - high52W) / high52W) * 100.0
+    }
+
+    private func computeDynamicCAGR(points: [PricePoint], endPrice: Double, years: Int) -> Double? {
+        guard years >= 1, endPrice > 0, !points.isEmpty else { return nil }
+        let now = Date()
+        guard let targetDate = Calendar.current.date(byAdding: .year, value: -years, to: now) else { return nil }
+        let targetTs = targetDate.timeIntervalSince1970
+        let earliestTs = points.first!.timestamp
+        let minRequiredSpanSeconds = Double(years) * 365.25 * 86400.0 * 0.95
+        let nowTs = now.timeIntervalSince1970
+        guard (nowTs - earliestTs) >= minRequiredSpanSeconds else { return nil }
+
+        let anchorPoint = points.last(where: { $0.timestamp <= targetTs }) ?? points.first!
+        let startPrice = anchorPoint.close
+        guard startPrice > 0 else { return nil }
+        let elapsedSeconds = max(nowTs - anchorPoint.timestamp, 86400.0)
+        let elapsedYears = elapsedSeconds / (365.25 * 86400.0)
+        guard elapsedYears > 0 else { return nil }
+
+        let cagr = (pow(endPrice / startPrice, 1.0 / elapsedYears) - 1.0) * 100.0
+        return cagr.isFinite ? cagr : nil
     }
 }
