@@ -248,7 +248,7 @@ final class LoanItem {
         max(0, monthlyEMI_EUR - currentMonthlyInterestEUR)
     }
 
-    /// For House Credits: Interest counts as House Expense (rent/interest cost); Principal counts as Investment (equity buildup)
+    /// For House Credits: Interest counts as House Expense (rent/interest cost); Principal counts as Monthly Investment (equity buildup)
     var houseExpenseAllocationEUR: Double {
         isHouseCredit ? currentMonthlyInterestEUR : 0
     }
@@ -257,7 +257,7 @@ final class LoanItem {
         isHouseCredit ? currentMonthlyPrincipalEUR : 0
     }
 
-    /// For Standard Credits: Full EMI is counted as Credit / Loan EMI outflow
+    /// For Non-House Credits: Full EMI counts toward Credits EMI in Monthly Budget
     var standardEMIAllocationEUR: Double {
         isHouseCredit ? 0 : monthlyEMI_EUR
     }
@@ -350,14 +350,14 @@ enum LaunchDummySeedData {
         let existingCategories = (try? context.fetchCount(FetchDescriptor<CategoryDefinition>())) ?? 0
         if existingCategories == 0 {
             let catInvestments = CategoryDefinition(
-                name: "Monthly ETF & Gold Investments",
+                name: "Monthly Investments",
                 symbolName: "chart.line.uptrend.xyaxis",
                 colorHex: "#16A34A",
                 isInvestmentCategory: true,
                 sortOrder: 0
             )
             let catHouse = CategoryDefinition(
-                name: "House Expenses & Utilities",
+                name: "House Expenses / Interest Cost",
                 symbolName: "house.fill",
                 colorHex: "#2563EB",
                 sortOrder: 1
@@ -426,6 +426,13 @@ enum LaunchDummySeedData {
                         note: note
                     )
                 )
+            }
+        } else {
+            // Migrate existing legacy category label if present
+            if let existingCats = try? context.fetch(FetchDescriptor<CategoryDefinition>()) {
+                for cat in existingCats where cat.name == "Monthly ETF & Gold Investments" || cat.name == "Monthly ETF & Gold Inv." {
+                    cat.name = "Monthly Investments"
+                }
             }
         }
 

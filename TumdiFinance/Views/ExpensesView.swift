@@ -26,23 +26,26 @@ struct ExpensesView: View {
         incomes.reduce(0) { $0 + $1.monthlyAmountEUR }
     }
 
-    // Standard (non-house) credit EMIs
-    private var standardCreditEMIsEUR: Double {
-        loans.reduce(0) { $0 + $1.standardEMIAllocationEUR }
+    // Non-house credits go into Credits EMI total
+    private var nonHouseCredits: [LoanItem] {
+        loans.filter { !$0.isHouseCredit }
     }
 
-    // House credit interest -> House Expenses; House credit principal -> Investment
+    private var houseCredits: [LoanItem] {
+        loans.filter { $0.isHouseCredit }
+    }
+
+    private var nonHouseCreditEMIsEUR: Double {
+        nonHouseCredits.reduce(0) { $0 + $1.standardEMIAllocationEUR }
+    }
+
+    // House credit interest -> House Expenses; House credit principal -> Monthly Investments
     private var houseCreditInterestEUR: Double {
-        loans.reduce(0) { $0 + $1.houseExpenseAllocationEUR }
+        houseCredits.reduce(0) { $0 + $1.houseExpenseAllocationEUR }
     }
 
     private var houseCreditPrincipalEUR: Double {
-        loans.reduce(0) { $0 + $1.investmentAllocationEUR }
-    }
-
-    // Combined EMI across all credits (displayed in summary & synced section)
-    private var combinedCreditEMIsEUR: Double {
-        loans.reduce(0) { $0 + $1.monthlyEMI_EUR }
+        houseCredits.reduce(0) { $0 + $1.investmentAllocationEUR }
     }
 
     private var totalExpenseEntriesEUR: Double {
@@ -50,7 +53,7 @@ struct ExpensesView: View {
     }
 
     private var totalOutflowEUR: Double {
-        totalExpenseEntriesEUR + combinedCreditEMIsEUR
+        totalExpenseEntriesEUR + nonHouseCreditEMIsEUR + houseCreditInterestEUR + houseCreditPrincipalEUR
     }
 
     private var netCashflowEUR: Double {
@@ -136,46 +139,39 @@ struct ExpensesView: View {
                     .padding(.vertical, 4)
                 }
 
-                // 2. Auto-Synced Combined Credit EMIs (from Credits Tab)
-                if !loans.isEmpty {
+                // 2. Non-House Credits EMI Section (House Credit splits into House Expenses & Monthly Investments)
+                if !nonHouseCredits.isEmpty {
                     Section {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Combined Credit EMIs")
+                                Text("Credits EMIs (Excl. House Credit)")
                                     .font(.subheadline.weight(.semibold))
-                                Text("\(loans.count) active credit\(loans.count == 1 ? "" : "s") synced from Credits tab")
+                                Text("\(nonHouseCredits.count) non-house credit\(nonHouseCredits.count == 1 ? "" : "s") synced from Credits tab")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(MoneyFormatter.format(combinedCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                            Text(MoneyFormatter.format(nonHouseCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate))
                                 .font(.subheadline.bold())
                                 .foregroundStyle(.purple)
                                 .monospacedDigit()
                         }
 
-                        ForEach(loans) { loan in
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(loan.name)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                        Text("\(loan.instituteName) • \(loan.purpose.shortLabel)")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text(MoneyFormatter.format(loan.monthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
+                        ForEach(nonHouseCredits) { loan in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(loan.name)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                }
-                                if loan.isHouseCredit {
-                                    Text("Interest \(MoneyFormatter.format(loan.currentMonthlyInterestEUR, currency: currency, eurToInr: marketService.eurInrRate)) → House Expenses • Principal \(MoneyFormatter.format(loan.currentMonthlyPrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate)) → Investment")
+                                        .foregroundStyle(.primary)
+                                    Text("\(loan.instituteName) • \(loan.purpose.shortLabel)")
                                         .font(.caption2)
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(.secondary)
                                 }
+                                Spacer()
+                                Text(MoneyFormatter.format(loan.monthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
                             }
                             .padding(.vertical, 2)
                         }
@@ -184,7 +180,7 @@ struct ExpensesView: View {
                             Label("Credits / Loan EMIs (Auto-Synced)", systemImage: "creditcard.fill")
                                 .foregroundStyle(.purple)
                             Spacer()
-                            Text(MoneyFormatter.format(combinedCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                            Text(MoneyFormatter.format(nonHouseCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate))
                                 .font(.caption.bold())
                                 .monospacedDigit()
                         }
@@ -232,7 +228,7 @@ struct ExpensesView: View {
                     }
                 }
 
-                // 4. Editable Outflow Categories (Including House Credit Interest -> House & Principal -> Investment)
+                // 4. Editable Outflow Categories (House Credit Interest -> House Expenses; Principal -> Monthly Investments)
                 ForEach(categories) { cat in
                     let catItems = expenses.filter { $0.categoryId == cat.id }
                     let baseSum = catItems.reduce(0) { $0 + $1.monthlyAmountEUR }
@@ -246,7 +242,7 @@ struct ExpensesView: View {
                                     Text("House Credit Principal / Tilgung (Auto-Synced)")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.green)
-                                    Text("Equity principal portion from House Credit")
+                                    Text("Principal portion from House Credit → Monthly Investments")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -259,10 +255,10 @@ struct ExpensesView: View {
                         } else if syncedExtra > 0 {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("House Credit Interest / Rent Cost (Auto-Synced)")
+                                    Text("House Credit Interest Cost (Auto-Synced)")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.blue)
-                                    Text("Interest portion from House Credit")
+                                    Text("Interest portion from House Credit → House Expenses")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
