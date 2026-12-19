@@ -41,26 +41,34 @@ struct IndicesView: View {
 
                     // Section Header + Manage Button
                     HStack {
-                        Text("Selected Indices (\(marketService.indices.count)/\(MarketDataService.maxSelectedIndices))")
+                        Text("Indices & ETCs (\(marketService.indices.count)/\(MarketDataService.maxSelectedIndices))")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button {
                             showIndexPicker = true
                         } label: {
-                            Label("Choose Indices", systemImage: "slider.horizontal.3")
+                            Label("Choose Indices & ETCs", systemImage: "slider.horizontal.3")
                                 .font(.caption.bold())
                         }
                     }
                     .padding(.horizontal, 4)
 
-                    // Individual Tile per Index
+                    // Individual Tile per Index or ETC
                     ForEach(marketService.indices) { idx in
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(idx.name)
-                                        .font(.headline.bold())
+                                    HStack(spacing: 6) {
+                                        Text(idx.name)
+                                            .font(.headline.bold())
+                                        Text(idx.kind == .etc ? "ETC" : "INDEX")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background((idx.kind == .etc ? Color.amber : Color.blue).opacity(0.16), in: Capsule())
+                                            .foregroundStyle(idx.kind == .etc ? .orange : .blue)
+                                    }
                                     Text("\(idx.region) • \(idx.symbol)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -70,7 +78,6 @@ struct IndicesView: View {
                                     .font(.title3.bold().monospacedDigit())
                             }
 
-                            // 52W High & 52W Low actual index values
                             HStack(spacing: 12) {
                                 HStack(spacing: 4) {
                                     Image(systemName: "arrow.up.to.line")
@@ -112,7 +119,6 @@ struct IndicesView: View {
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
 
-                    // Bottom Data Source Attribution
                     Text("Market data source: Yahoo Finance (chart API)")
                         .font(.caption2)
                         .foregroundStyle(.secondary.opacity(0.8))
@@ -127,7 +133,7 @@ struct IndicesView: View {
             .refreshable {
                 await marketService.refreshLiveQuotes()
             }
-            .navigationTitle("World Indices")
+            .navigationTitle("Indices & ETCs")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -135,7 +141,7 @@ struct IndicesView: View {
                     } label: {
                         Image(systemName: "checklist")
                     }
-                    .accessibilityLabel("Choose Indices")
+                    .accessibilityLabel("Choose Indices & ETCs")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if marketService.isLoading {
@@ -159,6 +165,10 @@ struct IndicesView: View {
             }
         }
     }
+}
+
+private extension Color {
+    static let amber = Color(red: 0.92, green: 0.62, blue: 0.05)
 }
 
 struct ReturnBadge: View {
@@ -194,45 +204,36 @@ private struct IndexPickerSheet: View {
         self.onSave = onSave
     }
 
+    private var indexCatalog: [IndexCatalogItem] {
+        MarketDataService.availableCatalog.filter { $0.kind == .index }
+    }
+
+    private var etcCatalog: [IndexCatalogItem] {
+        MarketDataService.availableCatalog.filter { $0.kind == .etc }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text("Select up to \(MarketDataService.maxSelectedIndices) indices from Yahoo Finance. Currently selected: \(draftSelection.count)/\(MarketDataService.maxSelectedIndices).")
+                    Text("Select up to \(MarketDataService.maxSelectedIndices) indices and ETCs from Yahoo Finance. Selected: \(draftSelection.count)/\(MarketDataService.maxSelectedIndices).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Famous Gold & Commodity ETCs") {
+                    ForEach(etcCatalog) { item in
+                        catalogRow(for: item)
+                    }
+                }
+
                 Section("Available World Indices") {
-                    ForEach(MarketDataService.availableCatalog) { item in
-                        let isSelected = draftSelection.contains(item.symbol)
-                        let limitReached = draftSelection.count >= MarketDataService.maxSelectedIndices && !isSelected
-                        Button {
-                            if isSelected {
-                                draftSelection.remove(item.symbol)
-                            } else if !limitReached {
-                                draftSelection.insert(item.symbol)
-                            }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(limitReached ? .secondary : .primary)
-                                    Text("\(item.region) • \(item.symbol)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(isSelected ? .blue : .secondary)
-                            }
-                        }
-                        .disabled(limitReached)
+                    ForEach(indexCatalog) { item in
+                        catalogRow(for: item)
                     }
                 }
             }
-            .navigationTitle("Choose Indices")
+            .navigationTitle("Choose Indices & ETCs")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -249,5 +250,32 @@ private struct IndexPickerSheet: View {
                 }
             }
         }
+    }
+
+    private func catalogRow(for item: IndexCatalogItem) -> some View {
+        let isSelected = draftSelection.contains(item.symbol)
+        let limitReached = draftSelection.count >= MarketDataService.maxSelectedIndices && !isSelected
+        return Button {
+            if isSelected {
+                draftSelection.remove(item.symbol)
+            } else if !limitReached {
+                draftSelection.insert(item.symbol)
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(limitReached ? .secondary : .primary)
+                    Text("\(item.region) • \(item.symbol)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelected ? .blue : .secondary)
+            }
+        }
+        .disabled(limitReached)
     }
 }

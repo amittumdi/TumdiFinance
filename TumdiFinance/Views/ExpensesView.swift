@@ -11,7 +11,6 @@ struct ExpensesView: View {
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
 
-    // Sheets & Edit Targets
     @State private var showAddExpense = false
     @State private var showAddIncome = false
     @State private var showAddCategory = false
@@ -28,7 +27,6 @@ struct ExpensesView: View {
         incomes.reduce(0) { $0 + $1.monthlyAmountEUR }
     }
 
-    // Non-house credits go into Credits EMI total
     private var nonHouseCredits: [LoanItem] {
         loans.filter { !$0.isHouseCredit }
     }
@@ -41,7 +39,6 @@ struct ExpensesView: View {
         nonHouseCredits.reduce(0) { $0 + $1.standardEMIAllocationEUR }
     }
 
-    // House credit interest -> House Expenses; House credit principal -> Monthly Investments
     private var houseCreditInterestEUR: Double {
         houseCredits.reduce(0) { $0 + $1.houseExpenseAllocationEUR }
     }
@@ -51,7 +48,7 @@ struct ExpensesView: View {
     }
 
     private var totalExpenseEntriesEUR: Double {
-        expenses.reduce(0) { $0 + $1.monthlyAmountEUR }
+        expenses.reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
     }
 
     private var totalOutflowEUR: Double {
@@ -151,14 +148,14 @@ struct ExpensesView: View {
                             .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
                         }
 
-                        Label("Stored strictly on-device • Zero external sharing", systemImage: "lock.shield.fill")
+                        Label("Quarterly, half-yearly & yearly items are normalized to monthly equivalents", systemImage: "calendar.badge.clock")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
                 }
 
-                // 2. Non-House Credits EMI Section (House Credit splits into House Expenses & Monthly Investments)
+                // 2. Non-House Credits EMI Section
                 if !nonHouseCredits.isEmpty {
                     Section {
                         HStack {
@@ -206,7 +203,7 @@ struct ExpensesView: View {
                     }
                 }
 
-                // 3. Editable Monthly Inflows (Salaries, Kindergeld, Subsidies)
+                // 3. Editable Monthly Inflows
                 Section {
                     ForEach(incomes) { item in
                         Button {
@@ -247,10 +244,10 @@ struct ExpensesView: View {
                     }
                 }
 
-                // 4. Editable Outflow Categories (Modify or Remove Categories + Edit Expenses)
+                // 4. Editable Outflow Categories
                 ForEach(categories) { cat in
                     let catItems = expenses.filter { $0.categoryId == cat.id }
-                    let baseSum = catItems.reduce(0) { $0 + $1.monthlyAmountEUR }
+                    let baseSum = catItems.reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
                     let syncedExtra = extraSyncedAmountEUR(for: cat)
                     let catSum = baseSum + syncedExtra
 
@@ -293,23 +290,44 @@ struct ExpensesView: View {
                             Button {
                                 editingExpense = item
                             } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 3) {
                                         Text(item.title)
                                             .foregroundStyle(.primary)
-                                        if !item.note.isEmpty {
-                                            Text(item.note)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
+                                        HStack(spacing: 6) {
+                                            Text("\(item.frequency.rawValue) (\(item.frequency.shortBadge))")
+                                                .font(.caption2.weight(.semibold))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                                .foregroundStyle(Color.accentColor)
+                                            if item.frequency != .monthly {
+                                                Text("Billed: \(MoneyFormatter.format(item.monthlyAmountEUR, currency: currency, eurToInr: marketService.eurInrRate))")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                                    .monospacedDigit()
+                                            }
+                                            if !item.note.isEmpty {
+                                                Text("• \(item.note)")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
                                         }
                                     }
                                     Spacer()
-                                    Text(MoneyFormatter.format(item.monthlyAmountEUR, currency: currency, eurToInr: marketService.eurInrRate))
-                                        .font(.subheadline.weight(.semibold))
-                                        .monospacedDigit()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(MoneyFormatter.format(item.monthlyNormalizedAmountEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                            .font(.subheadline.weight(.semibold))
+                                            .monospacedDigit()
+                                        Text("/ mo")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                     Image(systemName: "pencil")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .padding(.top, 2)
                                 }
                             }
                             .buttonStyle(.plain)
@@ -410,16 +428,17 @@ struct ExpensesView: View {
                     initialTitle: "",
                     initialAmountEUR: 0,
                     initialCategory: categories.first,
-                    initialRecurring: true,
+                    initialFrequency: .monthly,
                     initialNote: ""
-                ) { title, amountEUR, selectedCat, recurring, note in
+                ) { title, amountEUR, selectedCat, frequency, note in
                     context.insert(
                         ExpenseItem(
                             title: title,
                             categoryId: selectedCat.id,
                             categoryNameSnapshot: selectedCat.name,
                             monthlyAmountEUR: amountEUR,
-                            isRecurring: recurring,
+                            isRecurring: frequency != .oneTime,
+                            frequencyRaw: frequency.rawValue,
                             note: note
                         )
                     )
@@ -436,14 +455,14 @@ struct ExpensesView: View {
                     initialTitle: item.title,
                     initialAmountEUR: item.monthlyAmountEUR,
                     initialCategory: matchedCat,
-                    initialRecurring: item.isRecurring,
+                    initialFrequency: item.frequency,
                     initialNote: item.note
-                ) { title, amountEUR, selectedCat, recurring, note in
+                ) { title, amountEUR, selectedCat, frequency, note in
                     item.title = title
                     item.monthlyAmountEUR = amountEUR
                     item.categoryId = selectedCat.id
                     item.categoryNameSnapshot = selectedCat.name
-                    item.isRecurring = recurring
+                    item.frequency = frequency
                     item.note = note
                     try? context.save()
                 }
@@ -519,7 +538,7 @@ struct ExpensesView: View {
     }
 }
 
-// MARK: - Expense Create / In-Place Edit Sheet (Includes Top ETF & Gold ETC Picker)
+// MARK: - Expense Create / In-Place Edit Sheet
 private struct ExpenseEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -531,10 +550,10 @@ private struct ExpenseEditorSheet: View {
     @State private var title: String
     @State private var amountText: String
     @State private var selectedCategoryId: UUID
-    @State private var isRecurring: Bool
+    @State private var frequency: ExpenseFrequency
     @State private var note: String
 
-    let onSave: (String, Double, CategoryDefinition, Bool, String) -> Void
+    let onSave: (String, Double, CategoryDefinition, ExpenseFrequency, String) -> Void
 
     init(
         modeTitle: String,
@@ -544,9 +563,9 @@ private struct ExpenseEditorSheet: View {
         initialTitle: String,
         initialAmountEUR: Double,
         initialCategory: CategoryDefinition?,
-        initialRecurring: Bool,
+        initialFrequency: ExpenseFrequency,
         initialNote: String,
-        onSave: @escaping (String, Double, CategoryDefinition, Bool, String) -> Void
+        onSave: @escaping (String, Double, CategoryDefinition, ExpenseFrequency, String) -> Void
     ) {
         self.modeTitle = modeTitle
         self.categories = categories
@@ -556,7 +575,7 @@ private struct ExpenseEditorSheet: View {
         let displayed = currency == .eur ? initialAmountEUR : initialAmountEUR * eurToInr
         _amountText = State(initialValue: displayed > 0 ? String(format: "%.2f", displayed) : "")
         _selectedCategoryId = State(initialValue: initialCategory?.id ?? categories.first?.id ?? UUID())
-        _isRecurring = State(initialValue: initialRecurring)
+        _frequency = State(initialValue: initialFrequency)
         _note = State(initialValue: initialNote)
         self.onSave = onSave
     }
@@ -565,20 +584,61 @@ private struct ExpenseEditorSheet: View {
         categories.first(where: { $0.id == selectedCategoryId }) ?? categories.first
     }
 
+    private var parsedEnteredEUR: Double {
+        let cleaned = amountText.replacingOccurrences(of: ",", with: ".")
+        guard let parsed = Double(cleaned), parsed.isFinite, parsed >= 0 else { return 0 }
+        return currency == .eur ? parsed : (eurToInr > 0 ? parsed / eurToInr : parsed)
+    }
+
+    private var previewMonthlyEUR: Double {
+        frequency.monthlyAmount(from: parsedEnteredEUR)
+    }
+
+    private var amountFieldTitle: String {
+        switch frequency {
+        case .monthly: return "Monthly Amount (\(currency.symbol))"
+        case .quarterly: return "Quarterly Amount — every 3 months (\(currency.symbol))"
+        case .halfYearly: return "Half-Yearly Amount — every 6 months (\(currency.symbol))"
+        case .yearly: return "Yearly Amount — once per year (\(currency.symbol))"
+        case .oneTime: return "One-Time Amount (\(currency.symbol))"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("Entry Details") {
-                    TextField("Name (e.g., Electricity, ETF Plan)", text: $title)
-                    TextField("Monthly Amount (\(currency.symbol))", text: $amountText)
-                        .keyboardType(.decimalPad)
+                Section {
+                    TextField("Name (e.g., Car Insurance, ETF Plan)", text: $title)
                     Picker("Category", selection: $selectedCategoryId) {
                         ForEach(categories) { cat in
                             Label(cat.name, systemImage: cat.symbolName).tag(cat.id)
                         }
                     }
-                    Toggle("Recurring Monthly", isOn: $isRecurring)
+                    Picker("Billing Frequency", selection: $frequency) {
+                        ForEach(ExpenseFrequency.allCases) { freq in
+                            Text(freq.rawValue).tag(freq)
+                        }
+                    }
+                    TextField(amountFieldTitle, text: $amountText)
+                        .keyboardType(.decimalPad)
                     TextField("Optional Tag / Note", text: $note)
+                } header: {
+                    Text("Entry Details")
+                } footer: {
+                    Text(frequency.descriptionText)
+                }
+
+                Section("Monthly Analysis Impact") {
+                    LabeledContent("Entered \(frequency.rawValue) Amount") {
+                        Text(MoneyFormatter.format(parsedEnteredEUR, currency: currency, eurToInr: eurToInr))
+                            .monospacedDigit()
+                    }
+                    LabeledContent("Counted in Monthly View (\(frequency.shortBadge))") {
+                        Text(MoneyFormatter.format(previewMonthlyEUR, currency: currency, eurToInr: eurToInr))
+                            .font(.headline.bold())
+                            .foregroundStyle(.green)
+                            .monospacedDigit()
+                    }
                 }
 
                 if currentCategory?.isInvestmentCategory == true {
@@ -616,7 +676,7 @@ private struct ExpenseEditorSheet: View {
                         let cleaned = amountText.replacingOccurrences(of: ",", with: ".")
                         if let parsed = Double(cleaned), !title.trimmingCharacters(in: .whitespaces).isEmpty, let cat = currentCategory {
                             let eurVal = currency == .eur ? parsed : (eurToInr > 0 ? parsed / eurToInr : parsed)
-                            onSave(title.trimmingCharacters(in: .whitespaces), eurVal, cat, isRecurring, note)
+                            onSave(title.trimmingCharacters(in: .whitespaces), eurVal, cat, frequency, note)
                             dismiss()
                         }
                     }

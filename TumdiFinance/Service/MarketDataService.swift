@@ -1,18 +1,25 @@
 import Foundation
 import Combine
 
+enum MarketInstrumentKind: String, Codable {
+    case index = "Index"
+    case etc = "ETC"
+}
+
 struct IndexCatalogItem: Identifiable, Hashable {
     var id: String { symbol }
     let symbol: String
-    let name: String
-    let region: String
+    var name: String
+    var region: String
+    let kind: MarketInstrumentKind
 }
 
 struct WorldIndexSnapshot: Identifiable, Codable {
     let id: UUID
     let symbol: String
-    let name: String
-    let region: String
+    var name: String
+    var region: String
+    var kind: MarketInstrumentKind
     var currentPrice: Double
     var high52W: Double?
     var low52W: Double?
@@ -29,6 +36,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         symbol: String,
         name: String,
         region: String,
+        kind: MarketInstrumentKind = .index,
         currentPrice: Double = 0,
         high52W: Double? = nil,
         low52W: Double? = nil,
@@ -44,6 +52,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         self.symbol = symbol
         self.name = name
         self.region = region
+        self.kind = kind
         self.currentPrice = currentPrice
         self.high52W = high52W
         self.low52W = low52W
@@ -55,37 +64,69 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         self.cagr20Y = cagr20Y
         self.cagr30Y = cagr30Y
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, symbol, name, region, kind, currentPrice, high52W, low52W, ytdReturnPct, oneYearReturnPct, cagr5Y, cagr10Y, cagr15Y, cagr20Y, cagr30Y
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        symbol = try container.decode(String.self, forKey: .symbol)
+        name = try container.decode(String.self, forKey: .name)
+        region = try container.decode(String.self, forKey: .region)
+        kind = try container.decodeIfPresent(MarketInstrumentKind.self, forKey: .kind) ?? .index
+        currentPrice = try container.decodeIfPresent(Double.self, forKey: .currentPrice) ?? 0
+        high52W = try container.decodeIfPresent(Double.self, forKey: .high52W)
+        low52W = try container.decodeIfPresent(Double.self, forKey: .low52W)
+        ytdReturnPct = try container.decodeIfPresent(Double.self, forKey: .ytdReturnPct)
+        oneYearReturnPct = try container.decodeIfPresent(Double.self, forKey: .oneYearReturnPct) ?? 0
+        cagr5Y = try container.decodeIfPresent(Double.self, forKey: .cagr5Y)
+        cagr10Y = try container.decodeIfPresent(Double.self, forKey: .cagr10Y)
+        cagr15Y = try container.decodeIfPresent(Double.self, forKey: .cagr15Y)
+        cagr20Y = try container.decodeIfPresent(Double.self, forKey: .cagr20Y)
+        cagr30Y = try container.decodeIfPresent(Double.self, forKey: .cagr30Y)
+    }
 }
 
 @MainActor
 final class MarketDataService: ObservableObject {
-    static let maxSelectedIndices = 10
+    static let maxSelectedIndices = 12
 
     static let availableCatalog: [IndexCatalogItem] = [
-        IndexCatalogItem(symbol: "^GSPC", name: "S&P 500", region: "USA"),
-        IndexCatalogItem(symbol: "^NDX", name: "Nasdaq 100", region: "USA"),
-        IndexCatalogItem(symbol: "^DJI", name: "Dow Jones Industrial", region: "USA"),
-        IndexCatalogItem(symbol: "^RUT", name: "Russell 2000", region: "USA"),
-        IndexCatalogItem(symbol: "^NSEI", name: "NIFTY 50", region: "India"),
-        IndexCatalogItem(symbol: "^BSESN", name: "BSE Sensex 30", region: "India"),
-        IndexCatalogItem(symbol: "URTH", name: "MSCI World", region: "Global"),
-        IndexCatalogItem(symbol: "ACWI", name: "MSCI All Country World", region: "Global"),
-        IndexCatalogItem(symbol: "EEM", name: "MSCI Emerging Markets", region: "Emerging"),
-        IndexCatalogItem(symbol: "^GDAXI", name: "DAX 40", region: "Germany"),
-        IndexCatalogItem(symbol: "^MDAXI", name: "MDAX", region: "Germany"),
-        IndexCatalogItem(symbol: "^STOXX50E", name: "EURO STOXX 50", region: "Europe"),
-        IndexCatalogItem(symbol: "^FTSE", name: "FTSE 100", region: "UK"),
-        IndexCatalogItem(symbol: "^FCHI", name: "CAC 40", region: "France"),
-        IndexCatalogItem(symbol: "^SSMI", name: "SMI Zurich", region: "Switzerland"),
-        IndexCatalogItem(symbol: "^N225", name: "Nikkei 225", region: "Japan"),
-        IndexCatalogItem(symbol: "^HSI", name: "Hang Seng", region: "Hong Kong"),
-        IndexCatalogItem(symbol: "^KS11", name: "KOSPI", region: "South Korea"),
-        IndexCatalogItem(symbol: "^AXJO", name: "ASX 200", region: "Australia"),
-        IndexCatalogItem(symbol: "GC=F", name: "Gold Futures", region: "Commodity")
+        // Famous World & Regional Indices
+        IndexCatalogItem(symbol: "^GSPC", name: "S&P 500", region: "USA", kind: .index),
+        IndexCatalogItem(symbol: "^NDX", name: "Nasdaq 100", region: "USA", kind: .index),
+        IndexCatalogItem(symbol: "^DJI", name: "Dow Jones Industrial", region: "USA", kind: .index),
+        IndexCatalogItem(symbol: "^RUT", name: "Russell 2000", region: "USA", kind: .index),
+        IndexCatalogItem(symbol: "^NSEI", name: "NIFTY 50", region: "India", kind: .index),
+        IndexCatalogItem(symbol: "^BSESN", name: "BSE Sensex 30", region: "India", kind: .index),
+        IndexCatalogItem(symbol: "URTH", name: "MSCI World", region: "Global", kind: .index),
+        IndexCatalogItem(symbol: "ACWI", name: "MSCI All Country World", region: "Global", kind: .index),
+        IndexCatalogItem(symbol: "EEM", name: "MSCI Emerging Markets", region: "Emerging", kind: .index),
+        IndexCatalogItem(symbol: "^GDAXI", name: "DAX 40", region: "Germany", kind: .index),
+        IndexCatalogItem(symbol: "^MDAXI", name: "MDAX", region: "Germany", kind: .index),
+        IndexCatalogItem(symbol: "^STOXX50E", name: "EURO STOXX 50", region: "Europe", kind: .index),
+        IndexCatalogItem(symbol: "^FTSE", name: "FTSE 100", region: "UK", kind: .index),
+        IndexCatalogItem(symbol: "^FCHI", name: "CAC 40", region: "France", kind: .index),
+        IndexCatalogItem(symbol: "^SSMI", name: "SMI Zurich", region: "Switzerland", kind: .index),
+        IndexCatalogItem(symbol: "^N225", name: "Nikkei 225", region: "Japan", kind: .index),
+        IndexCatalogItem(symbol: "^HSI", name: "Hang Seng", region: "Hong Kong", kind: .index),
+        IndexCatalogItem(symbol: "^KS11", name: "KOSPI", region: "South Korea", kind: .index),
+        IndexCatalogItem(symbol: "^AXJO", name: "ASX 200", region: "Australia", kind: .index),
+        IndexCatalogItem(symbol: "GC=F", name: "Gold Futures", region: "Commodity", kind: .index),
+
+        // Famous Gold & Commodity ETCs
+        IndexCatalogItem(symbol: "4GLD.DE", name: "Xetra-Gold ETC", region: "Xetra • Gold", kind: .etc),
+        IndexCatalogItem(symbol: "EWG2.DE", name: "EUWAX Gold II ETC", region: "Xetra • Gold", kind: .etc),
+        IndexCatalogItem(symbol: "SGLN.L", name: "iShares Physical Gold ETC", region: "London • Gold", kind: .etc),
+        IndexCatalogItem(symbol: "SGLD.L", name: "Invesco Physical Gold ETC", region: "London • Gold", kind: .etc),
+        IndexCatalogItem(symbol: "PHAG.L", name: "WisdomTree Physical Silver ETC", region: "London • Silver", kind: .etc),
+        IndexCatalogItem(symbol: "PHPT.L", name: "WisdomTree Physical Platinum ETC", region: "London • Platinum", kind: .etc)
     ]
 
     static let defaultSelectedSymbols: [String] = [
-        "^GSPC", "^NDX", "^NSEI", "^BSESN", "URTH", "EEM", "^GDAXI"
+        "^GSPC", "^NDX", "^NSEI", "URTH", "^GDAXI", "4GLD.DE", "EWG2.DE", "SGLN.L"
     ]
 
     @Published var selectedSymbols: [String] = MarketDataService.defaultSelectedSymbols
@@ -94,10 +135,10 @@ final class MarketDataService: ObservableObject {
     @Published var isLoading = false
     @Published var lastUpdated: Date?
 
-    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v11"
-    private let cacheKeySelected = "TumdiFinance_SelectedSymbols_v11"
-    private let cacheKeyFX = "TumdiFinance_CachedFX_v11"
-    private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v11"
+    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v14"
+    private let cacheKeySelected = "TumdiFinance_SelectedSymbols_v14"
+    private let cacheKeyFX = "TumdiFinance_CachedFX_v14"
+    private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v14"
 
     init() {
         loadCache()
@@ -145,10 +186,15 @@ final class MarketDataService: ObservableObject {
     private func syncIndicesWithSelection() {
         var existingBySym: [String: WorldIndexSnapshot] = [:]
         for item in indices { existingBySym[item.symbol] = item }
-        indices = selectedSymbols.compactMap { sym in
-            if let existing = existingBySym[sym] { return existing }
+        indices = selectedSymbols.compactMap { (sym: String) -> WorldIndexSnapshot? in
             guard let cat = Self.availableCatalog.first(where: { $0.symbol == sym }) else { return nil }
-            return WorldIndexSnapshot(symbol: cat.symbol, name: cat.name, region: cat.region)
+            if var existing = existingBySym[sym] {
+                existing.kind = cat.kind
+                existing.name = cat.name
+                existing.region = cat.region
+                return existing
+            }
+            return WorldIndexSnapshot(symbol: cat.symbol, name: cat.name, region: cat.region, kind: cat.kind)
         }
     }
 

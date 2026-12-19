@@ -25,6 +25,50 @@ struct MoneyFormatter {
     }
 }
 
+// MARK: - Expense Billing / Occurrence Frequency
+enum ExpenseFrequency: String, CaseIterable, Identifiable, Codable {
+    case monthly = "Monthly"
+    case quarterly = "Quarterly"
+    case halfYearly = "Half-Yearly"
+    case yearly = "Yearly"
+    case oneTime = "One-Time"
+
+    var id: String { rawValue }
+
+    var shortBadge: String {
+        switch self {
+        case .monthly: return "1:1 / mo"
+        case .quarterly: return "÷3 / mo"
+        case .halfYearly: return "÷6 / mo"
+        case .yearly: return "÷12 / mo"
+        case .oneTime: return "One-Time"
+        }
+    }
+
+    var descriptionText: String {
+        switch self {
+        case .monthly: return "1:1 — full entered amount is counted in Monthly analysis."
+        case .quarterly: return "÷3 — entered amount is divided by 3 for Monthly analysis."
+        case .halfYearly: return "÷6 — entered amount is divided by 6 for Monthly analysis."
+        case .yearly: return "÷12 — entered amount is divided by 12 for Monthly analysis."
+        case .oneTime: return "One-time entry — counted 1:1 in the current Monthly view."
+        }
+    }
+
+    func monthlyAmount(from enteredAmountEUR: Double) -> Double {
+        switch self {
+        case .monthly, .oneTime:
+            return enteredAmountEUR
+        case .quarterly:
+            return enteredAmountEUR / 3.0
+        case .halfYearly:
+            return enteredAmountEUR / 6.0
+        case .yearly:
+            return enteredAmountEUR / 12.0
+        }
+    }
+}
+
 // MARK: - Curated Symbol Picker Options
 enum SymbolCatalog {
     static let sfSymbols: [String] = [
@@ -153,8 +197,10 @@ final class ExpenseItem {
     var title: String
     var categoryId: UUID
     var categoryNameSnapshot: String
+    /// Raw entered amount for the selected frequency (e.g., yearly insurance premium or monthly ETF amount)
     var monthlyAmountEUR: Double
     var isRecurring: Bool
+    var frequencyRaw: String = ExpenseFrequency.monthly.rawValue
     var note: String
 
     init(
@@ -164,6 +210,7 @@ final class ExpenseItem {
         categoryNameSnapshot: String,
         monthlyAmountEUR: Double,
         isRecurring: Bool = true,
+        frequencyRaw: String = ExpenseFrequency.monthly.rawValue,
         note: String = ""
     ) {
         self.id = id
@@ -172,7 +219,21 @@ final class ExpenseItem {
         self.categoryNameSnapshot = categoryNameSnapshot
         self.monthlyAmountEUR = monthlyAmountEUR
         self.isRecurring = isRecurring
+        self.frequencyRaw = frequencyRaw
         self.note = note
+    }
+
+    var frequency: ExpenseFrequency {
+        get { ExpenseFrequency(rawValue: frequencyRaw) ?? (isRecurring ? .monthly : .oneTime) }
+        set {
+            frequencyRaw = newValue.rawValue
+            isRecurring = (newValue != .oneTime)
+        }
+    }
+
+    /// Normalized monthly equivalent shown in Monthly Budget & Overview analysis
+    var monthlyNormalizedAmountEUR: Double {
+        frequency.monthlyAmount(from: monthlyAmountEUR)
     }
 }
 
@@ -416,32 +477,32 @@ enum LaunchDummySeedData {
             context.insert(IncomeItem(title: "Govt. Subsidies / Kindergeld (Sample)", sourceGroup: "Govt. Subsidies / Kindergeld", monthlyAmountEUR: 259.00))
 
             // Dummy Monthly Outflows
-            let dummyExpenses: [(String, CategoryDefinition, Double, String)] = [
-                ("iShares Core MSCI World UCITS ETF (Sample)", catInvestments, 1000.00, "ETF"),
-                ("Vanguard FTSE All-World UCITS ETF (Sample)", catInvestments, 500.00, "ETF"),
-                ("Xetra-Gold ETC (Sample)", catInvestments, 250.00, "Gold ETC"),
-                ("Utility Bills — Electricity, Heating & Water (Sample)", catHouse, 240.00, "Utilities"),
-                ("Fuel, Insurance & Maintenance (Sample)", catCar, 220.00, "Auto"),
-                ("Streaming, Cloud & Software Subscriptions (Sample)", catSubscriptions, 65.00, "Subscriptions"),
-                ("Health, Liability & Household Insurances (Sample)", catInsurance, 190.00, "Insurance"),
-                ("Holiday & Travel Savings (Sample)", catHolidays, 300.00, "Travel"),
-                ("Groceries & Everyday Other Expenses (Sample)", catOther, 680.00, "General")
+            let dummyExpenses: [(String, CategoryDefinition, Double, ExpenseFrequency, String)] = [
+                ("iShares Core MSCI World UCITS ETF (Sample)", catInvestments, 1000.00, .monthly, "ETF"),
+                ("Vanguard FTSE All-World UCITS ETF (Sample)", catInvestments, 500.00, .monthly, "ETF"),
+                ("Xetra-Gold ETC (Sample)", catInvestments, 250.00, .monthly, "Gold ETC"),
+                ("Utility Bills — Electricity, Heating & Water (Sample)", catHouse, 240.00, .monthly, "Utilities"),
+                ("Fuel, Insurance & Maintenance (Sample)", catCar, 220.00, .monthly, "Auto"),
+                ("Streaming, Cloud & Software Subscriptions (Sample)", catSubscriptions, 65.00, .monthly, "Subscriptions"),
+                ("Health, Liability & Household Insurances (Sample)", catInsurance, 190.00, .monthly, "Insurance"),
+                ("Holiday & Travel Savings (Sample)", catHolidays, 300.00, .monthly, "Travel"),
+                ("Groceries & Everyday Other Expenses (Sample)", catOther, 680.00, .monthly, "General")
             ]
 
-            for (title, cat, amt, note) in dummyExpenses {
+            for (title, cat, amt, freq, note) in dummyExpenses {
                 context.insert(
                     ExpenseItem(
                         title: title,
                         categoryId: cat.id,
                         categoryNameSnapshot: cat.name,
                         monthlyAmountEUR: amt,
-                        isRecurring: true,
+                        isRecurring: freq != .oneTime,
+                        frequencyRaw: freq.rawValue,
                         note: note
                     )
                 )
             }
         } else {
-            // Migrate existing legacy category label if present
             if let existingCats = try? context.fetch(FetchDescriptor<CategoryDefinition>()) {
                 for cat in existingCats where cat.name == "Monthly ETF & Gold Investments" || cat.name == "Monthly ETF & Gold Inv." {
                     cat.name = "Monthly Investments"
@@ -515,7 +576,6 @@ extension Color {
     }
 }
 
-
 // MARK: - Shared Currency Toggle Button
 struct CurrencyToggleButton: View {
     @Binding var currencyRaw: String
@@ -537,7 +597,6 @@ struct CurrencyToggleButton: View {
         .buttonStyle(.plain)
     }
 }
-
 
 // MARK: - Local JSON Backup / Restore DTOs
 struct TumdiFinanceBackupDTO: Codable {
@@ -569,6 +628,7 @@ struct TumdiFinanceBackupDTO: Codable {
         let categoryNameSnapshot: String
         let monthlyAmountEUR: Double
         let isRecurring: Bool
+        let frequencyRaw: String?
         let note: String
     }
     struct LoanDTO: Codable {
@@ -608,7 +668,7 @@ enum LocalBackupManager {
             exportedAt: Date(),
             categories: categories.map { .init(id: $0.id, name: $0.name, symbolName: $0.symbolName, colorHex: $0.colorHex, isInvestmentCategory: $0.isInvestmentCategory, sortOrder: $0.sortOrder) },
             incomes: incomes.map { .init(id: $0.id, title: $0.title, sourceGroup: $0.sourceGroup, monthlyAmountEUR: $0.monthlyAmountEUR) },
-            expenses: expenses.map { .init(id: $0.id, title: $0.title, categoryId: $0.categoryId, categoryNameSnapshot: $0.categoryNameSnapshot, monthlyAmountEUR: $0.monthlyAmountEUR, isRecurring: $0.isRecurring, note: $0.note) },
+            expenses: expenses.map { .init(id: $0.id, title: $0.title, categoryId: $0.categoryId, categoryNameSnapshot: $0.categoryNameSnapshot, monthlyAmountEUR: $0.monthlyAmountEUR, isRecurring: $0.isRecurring, frequencyRaw: $0.frequencyRaw, note: $0.note) },
             loans: loans.map { .init(id: $0.id, name: $0.name, instituteName: $0.instituteName, purposeRaw: $0.purposeRaw, principalEUR: $0.principalEUR, annualInterestRate: $0.annualInterestRate, monthlyEMI_EUR: $0.monthlyEMI_EUR, startDate: $0.startDate, durationMonths: $0.durationMonths, isFullyAmortizing: $0.isFullyAmortizing, fixedInterestYears: $0.fixedInterestYears, annualSondertilgungEUR: $0.annualSondertilgungEUR, postFixedRefinanceRate: $0.postFixedRefinanceRate) },
             pillars: pillars.map { .init(id: $0.id, name: $0.name, category: $0.category, taxBucket: $0.taxBucket, currentValueEUR: $0.currentValueEUR, projected2030EUR: $0.projected2030EUR) }
         )
@@ -630,7 +690,6 @@ enum LocalBackupManager {
         decoder.dateDecodingStrategy = .iso8601
         guard let dto = try? decoder.decode(TumdiFinanceBackupDTO.self, from: data) else { return false }
 
-        // Clear existing local records cleanly
         (try? context.fetch(FetchDescriptor<ExpenseItem>()))?.forEach { context.delete($0) }
         (try? context.fetch(FetchDescriptor<IncomeItem>()))?.forEach { context.delete($0) }
         (try? context.fetch(FetchDescriptor<CategoryDefinition>()))?.forEach { context.delete($0) }
@@ -644,7 +703,8 @@ enum LocalBackupManager {
             context.insert(IncomeItem(id: i.id, title: i.title, sourceGroup: i.sourceGroup, monthlyAmountEUR: i.monthlyAmountEUR))
         }
         for e in dto.expenses {
-            context.insert(ExpenseItem(id: e.id, title: e.title, categoryId: e.categoryId, categoryNameSnapshot: e.categoryNameSnapshot, monthlyAmountEUR: e.monthlyAmountEUR, isRecurring: e.isRecurring, note: e.note))
+            let resolvedFreq = e.frequencyRaw ?? (e.isRecurring ? ExpenseFrequency.monthly.rawValue : ExpenseFrequency.oneTime.rawValue)
+            context.insert(ExpenseItem(id: e.id, title: e.title, categoryId: e.categoryId, categoryNameSnapshot: e.categoryNameSnapshot, monthlyAmountEUR: e.monthlyAmountEUR, isRecurring: e.isRecurring, frequencyRaw: resolvedFreq, note: e.note))
         }
         for l in dto.loans {
             context.insert(LoanItem(id: l.id, name: l.name, instituteName: l.instituteName, purposeRaw: l.purposeRaw, principalEUR: l.principalEUR, annualInterestRate: l.annualInterestRate, monthlyEMI_EUR: l.monthlyEMI_EUR, startDate: l.startDate, durationMonths: l.durationMonths, isFullyAmortizing: l.isFullyAmortizing, fixedInterestYears: l.fixedInterestYears, annualSondertilgungEUR: l.annualSondertilgungEUR, postFixedRefinanceRate: l.postFixedRefinanceRate))
