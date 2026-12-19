@@ -1,0 +1,386 @@
+import Foundation
+import SwiftData
+import SwiftUI
+
+// MARK: - Currency Preference
+enum AppCurrency: String, CaseIterable, Identifiable {
+    case eur = "EUR"
+    case inr = "INR"
+
+    var id: String { rawValue }
+    var symbol: String { self == .eur ? "€" : "₹" }
+}
+
+struct MoneyFormatter {
+    static func format(_ eurAmount: Double, currency: AppCurrency, eurToInr: Double = 98.50, decimals: Int = 2) -> String {
+        let value = currency == .eur ? eurAmount : eurAmount * eurToInr
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency.rawValue
+        formatter.currencySymbol = currency.symbol
+        formatter.maximumFractionDigits = decimals
+        formatter.minimumFractionDigits = decimals
+        formatter.locale = Locale(identifier: currency == .eur ? "de_DE" : "en_IN")
+        return formatter.string(from: NSNumber(value: value)) ?? "\(currency.symbol)\(String(format: "%.\(decimals)f", value))"
+    }
+}
+
+// MARK: - Curated Symbol Picker Options
+enum SymbolCatalog {
+    static let sfSymbols: [String] = [
+        "folder.fill", "creditcard.fill", "cart.fill", "house.fill", "bolt.fill",
+        "car.fill", "airplane", "shield.checkered", "repeat.circle.fill",
+        "chart.line.uptrend.xyaxis", "sparkles", "gift.fill", "heart.fill",
+        "dumbbell.fill", "gamecontroller.fill", "book.fill", "bag.fill", "wrench.and.screwdriver.fill"
+    ]
+
+    static let colorHexes: [String] = [
+        "#2563EB", "#16A34A", "#EA580C", "#9333EA", "#E11D48",
+        "#0D9488", "#4F46E5", "#D97706", "#0891B2", "#64748B"
+    ]
+}
+
+// MARK: - Top-Rated ETFs & Gold ETCs Presets
+struct AssetPreset: Identifiable, Hashable {
+    let id = UUID()
+    let name: String
+    let ticker: String
+    let assetType: String // "ETF" or "Gold ETC"
+}
+
+enum InvestmentPresets {
+    static let popularFunds: [AssetPreset] = [
+        AssetPreset(name: "iShares Core MSCI World UCITS ETF", ticker: "IWDA / EUNL", assetType: "ETF"),
+        AssetPreset(name: "Vanguard FTSE All-World UCITS ETF", ticker: "VWCE", assetType: "ETF"),
+        AssetPreset(name: "Invesco EQQQ Nasdaq-100 UCITS ETF", ticker: "EQQQ", assetType: "ETF"),
+        AssetPreset(name: "Xtrackers MSCI India Swap UCITS ETF", ticker: "XCS6", assetType: "ETF"),
+        AssetPreset(name: "iShares Core S&P 500 UCITS ETF", ticker: "CSPX / SXR8", assetType: "ETF"),
+        AssetPreset(name: "Xetra-Gold ETC", ticker: "4GLD", assetType: "Gold ETC"),
+        AssetPreset(name: "EUWAX Gold II ETC", ticker: "EWG2", assetType: "Gold ETC")
+    ]
+}
+
+// MARK: - SwiftData Models (100% Local On-Device, cloudKitDatabase: .none)
+
+@Model
+final class CategoryDefinition {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var symbolName: String
+    var colorHex: String
+    var isInvestmentCategory: Bool
+    var sortOrder: Int
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        symbolName: String,
+        colorHex: String = "#2563EB",
+        isInvestmentCategory: Bool = false,
+        sortOrder: Int = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.symbolName = symbolName
+        self.colorHex = colorHex
+        self.isInvestmentCategory = isInvestmentCategory
+        self.sortOrder = sortOrder
+    }
+
+    var swiftUIColor: Color {
+        Color(hex: colorHex) ?? .blue
+    }
+}
+
+@Model
+final class IncomeItem {
+    @Attribute(.unique) var id: UUID
+    var title: String
+    var sourceGroup: String // "Salary", "Govt. Subsidies / Kindergeld", "Other Inflow"
+    var monthlyAmountEUR: Double
+
+    init(id: UUID = UUID(), title: String, sourceGroup: String = "Salary", monthlyAmountEUR: Double) {
+        self.id = id
+        self.title = title
+        self.sourceGroup = sourceGroup
+        self.monthlyAmountEUR = monthlyAmountEUR
+    }
+}
+
+@Model
+final class ExpenseItem {
+    @Attribute(.unique) var id: UUID
+    var title: String
+    var categoryId: UUID
+    var categoryNameSnapshot: String
+    var monthlyAmountEUR: Double
+    var isRecurring: Bool
+    var note: String
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        categoryId: UUID,
+        categoryNameSnapshot: String,
+        monthlyAmountEUR: Double,
+        isRecurring: Bool = true,
+        note: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.categoryId = categoryId
+        self.categoryNameSnapshot = categoryNameSnapshot
+        self.monthlyAmountEUR = monthlyAmountEUR
+        self.isRecurring = isRecurring
+        self.note = note
+    }
+}
+
+// MARK: - Multi-Loan & Wealth Allocation Models (100% Local On-Device)
+
+struct AmortizationRow: Identifiable {
+    let id = UUID()
+    let monthIndex: Int
+    let date: Date
+    let payment: Double
+    let interest: Double
+    let tilgung: Double
+    let remainingBalance: Double
+}
+
+@Model
+final class LoanItem {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var principalEUR: Double
+    var annualInterestRate: Double
+    var monthlyEMI_EUR: Double
+    var startDate: Date
+    var durationMonths: Int
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        principalEUR: Double,
+        annualInterestRate: Double,
+        monthlyEMI_EUR: Double,
+        startDate: Date,
+        durationMonths: Int
+    ) {
+        self.id = id
+        self.name = name
+        self.principalEUR = principalEUR
+        self.annualInterestRate = annualInterestRate
+        self.monthlyEMI_EUR = monthlyEMI_EUR
+        self.startDate = startDate
+        self.durationMonths = durationMonths
+    }
+
+    var endDate: Date {
+        Calendar.current.date(byAdding: .month, value: durationMonths, to: startDate) ?? startDate
+    }
+
+    var amortizationSchedule: [AmortizationRow] {
+        var rows: [AmortizationRow] = []
+        var balance = principalEUR
+        let monthlyRate = annualInterestRate / 12.0
+
+        for m in 1...max(durationMonths, 1) {
+            guard balance > 0.01 else { break }
+            let interest = balance * monthlyRate
+            let principalPaid = min(balance, max(monthlyEMI_EUR - interest, 0))
+            balance = max(0, balance - principalPaid)
+            let date = Calendar.current.date(byAdding: .month, value: m, to: startDate) ?? startDate
+            rows.append(
+                AmortizationRow(
+                    monthIndex: m,
+                    date: date,
+                    payment: principalPaid + interest,
+                    interest: interest,
+                    tilgung: principalPaid,
+                    remainingBalance: balance
+                )
+            )
+        }
+        return rows
+    }
+
+    var totalInterestEUR: Double {
+        amortizationSchedule.reduce(0) { $0 + $1.interest }
+    }
+
+    var currentRemainingBalanceEUR: Double {
+        let monthsElapsed = max(0, Calendar.current.dateComponents([.month], from: startDate, to: .now).month ?? 0)
+        if monthsElapsed == 0 { return principalEUR }
+        let schedule = amortizationSchedule
+        if monthsElapsed >= schedule.count { return 0 }
+        return schedule[monthsElapsed - 1].remainingBalance
+    }
+}
+
+@Model
+final class WealthPillar {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var category: String
+    var currentValueEUR: Double
+    var projected2030EUR: Double
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        category: String,
+        currentValueEUR: Double,
+        projected2030EUR: Double
+    ) {
+        self.id = id
+        self.name = name
+        self.category = category
+        self.currentValueEUR = currentValueEUR
+        self.projected2030EUR = projected2030EUR
+    }
+}
+
+// MARK: - Launch Seed Data (Dummy Values Only — No Personal Data)
+enum LaunchDummySeedData {
+    static func populateIfNeeded(context: ModelContext) {
+        let existingCategories = (try? context.fetchCount(FetchDescriptor<CategoryDefinition>())) ?? 0
+        if existingCategories == 0 {
+            let catInvestments = CategoryDefinition(
+                name: "Monthly ETF & Gold Investments",
+                symbolName: "chart.line.uptrend.xyaxis",
+                colorHex: "#16A34A",
+                isInvestmentCategory: true,
+                sortOrder: 0
+            )
+            let catHouse = CategoryDefinition(
+                name: "House Expenses & Utilities",
+                symbolName: "house.fill",
+                colorHex: "#2563EB",
+                sortOrder: 1
+            )
+            let catCar = CategoryDefinition(
+                name: "Car Expenses",
+                symbolName: "car.fill",
+                colorHex: "#9333EA",
+                sortOrder: 2
+            )
+            let catSubscriptions = CategoryDefinition(
+                name: "Monthly Subscriptions",
+                symbolName: "repeat.circle.fill",
+                colorHex: "#0891B2",
+                sortOrder: 3
+            )
+            let catInsurance = CategoryDefinition(
+                name: "Insurances",
+                symbolName: "shield.checkered",
+                colorHex: "#4F46E5",
+                sortOrder: 4
+            )
+            let catHolidays = CategoryDefinition(
+                name: "Holidays",
+                symbolName: "airplane",
+                colorHex: "#E11D48",
+                sortOrder: 5
+            )
+            let catOther = CategoryDefinition(
+                name: "Other Expenses",
+                symbolName: "cart.fill",
+                colorHex: "#EA580C",
+                sortOrder: 6
+            )
+
+            for c in [catInvestments, catHouse, catCar, catSubscriptions, catInsurance, catHolidays, catOther] {
+                context.insert(c)
+            }
+
+            // Dummy Monthly Inflows
+            context.insert(IncomeItem(title: "Primary Salary (Sample)", sourceGroup: "Salary", monthlyAmountEUR: 4200.00))
+            context.insert(IncomeItem(title: "Partner Salary (Sample)", sourceGroup: "Salary", monthlyAmountEUR: 3600.00))
+            context.insert(IncomeItem(title: "Govt. Subsidies / Kindergeld (Sample)", sourceGroup: "Govt. Subsidies / Kindergeld", monthlyAmountEUR: 259.00))
+
+            // Dummy Monthly Outflows
+            let dummyExpenses: [(String, CategoryDefinition, Double, String)] = [
+                ("iShares Core MSCI World UCITS ETF (Sample)", catInvestments, 1000.00, "ETF"),
+                ("Vanguard FTSE All-World UCITS ETF (Sample)", catInvestments, 500.00, "ETF"),
+                ("Xetra-Gold ETC (Sample)", catInvestments, 250.00, "Gold ETC"),
+                ("House Rent / Mortgage (Sample)", catHouse, 1450.00, "Housing"),
+                ("Utility Bills — Electricity, Heating & Water (Sample)", catHouse, 240.00, "Utilities"),
+                ("Car Lease, Fuel & Maintenance (Sample)", catCar, 420.00, "Auto"),
+                ("Streaming, Cloud & Software Subscriptions (Sample)", catSubscriptions, 65.00, "Subscriptions"),
+                ("Health, Liability & Household Insurances (Sample)", catInsurance, 190.00, "Insurance"),
+                ("Holiday & Travel Savings (Sample)", catHolidays, 300.00, "Travel"),
+                ("Groceries & Everyday Other Expenses (Sample)", catOther, 680.00, "General")
+            ]
+
+            for (title, cat, amt, note) in dummyExpenses {
+                context.insert(
+                    ExpenseItem(
+                        title: title,
+                        categoryId: cat.id,
+                        categoryNameSnapshot: cat.name,
+                        monthlyAmountEUR: amt,
+                        isRecurring: true,
+                        note: note
+                    )
+                )
+            }
+        }
+
+        let existingLoans = (try? context.fetchCount(FetchDescriptor<LoanItem>())) ?? 0
+        if existingLoans == 0 {
+            let carStart = Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 1)) ?? .now
+            context.insert(
+                LoanItem(
+                    name: "Sample Car Loan (Volltilger)",
+                    principalEUR: 35000.00,
+                    annualInterestRate: 0.04892,
+                    monthlyEMI_EUR: 441.30,
+                    startDate: carStart,
+                    durationMonths: 96
+                )
+            )
+
+            let homeStart = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1)) ?? .now
+            context.insert(
+                LoanItem(
+                    name: "Sample Home Mortgage",
+                    principalEUR: 420000.00,
+                    annualInterestRate: 0.035,
+                    monthlyEMI_EUR: 1890.00,
+                    startDate: homeStart,
+                    durationMonths: 240
+                )
+            )
+        }
+
+        let existingPillars = (try? context.fetchCount(FetchDescriptor<WealthPillar>())) ?? 0
+        if existingPillars == 0 {
+            context.insert(WealthPillar(name: "Real Estate (Sample)", category: "Real Estate", currentValueEUR: 500000.00, projected2030EUR: 560000.00))
+            context.insert(WealthPillar(name: "Global ETFs & Gold ETCs (Sample)", category: "ETFs", currentValueEUR: 180000.00, projected2030EUR: 250000.00))
+            context.insert(WealthPillar(name: "Pension & Retirement Plan (Sample)", category: "Pension", currentValueEUR: 95000.00, projected2030EUR: 140000.00))
+            context.insert(WealthPillar(name: "Cash & Reserves (Sample)", category: "Cash", currentValueEUR: 45000.00, projected2030EUR: 50000.00))
+        }
+
+        try? context.save()
+    }
+}
+
+// MARK: - Hex Color Helper
+extension Color {
+    init?(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        guard Scanner(string: cleaned).scanHexInt64(&int) else { return nil }
+        let r, g, b: Double
+        switch cleaned.count {
+        case 6:
+            r = Double((int >> 16) & 0xFF) / 255.0
+            g = Double((int >> 8) & 0xFF) / 255.0
+            b = Double(int & 0xFF) / 255.0
+        default:
+            return nil
+        }
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
+    }
+}
