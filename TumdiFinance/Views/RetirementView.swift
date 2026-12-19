@@ -5,12 +5,13 @@ struct RetirementView: View {
     @Query(sort: \CategoryDefinition.sortOrder) private var categories: [CategoryDefinition]
     @Query(sort: \ExpenseItem.title) private var expenses: [ExpenseItem]
     @Query(sort: \LoanItem.principalEUR, order: .reverse) private var loans: [LoanItem]
+    @Query(sort: \WealthPillar.currentValueEUR, order: .reverse) private var pillars: [WealthPillar]
 
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
 
     @State private var currentAge: Double = 42
-    @State private var retirementAge: Double = 45
+    @State private var retirementAge: Double = 55
     @State private var lifeExpectancy: Double = 99
     @State private var monthlyNeedTodayEUR: Double = 2500
     @State private var preReturnPct: Double = 6.0
@@ -20,6 +21,35 @@ struct RetirementView: View {
     private var currency: AppCurrency { AppCurrency(rawValue: currencyRaw) ?? .eur }
     private var yearsToRetire: Double { max(0, retirementAge - currentAge) }
     private var yearsInRetirement: Double { max(1, lifeExpectancy - retirementAge) }
+
+    /// Liquid investments only from Overview tab (strictly excludes Pension & Real Estate / House)
+    private var liquidPillars: [WealthPillar] {
+        pillars.filter { pillar in
+            let cat = pillar.category.lowercased()
+            let name = pillar.name.lowercased()
+            let isExcluded =
+                cat.contains("pension") ||
+                cat.contains("real estate") ||
+                cat.contains("house") ||
+                cat.contains("property") ||
+                name.contains("pension") ||
+                name.contains("riester") ||
+                name.contains("bav") ||
+                name.contains("real estate") ||
+                name.contains("house") ||
+                name.contains("home") ||
+                name.contains("apartment")
+            return !isExcluded
+        }
+    }
+
+    private var currentLiquidInvestmentsEUR: Double {
+        liquidPillars.reduce(0) { $0 + $1.currentValueEUR }
+    }
+
+    private var projectedLiquidInvestmentsEUR: Double {
+        currentLiquidInvestmentsEUR * pow(1 + preReturnPct / 100.0, yearsToRetire)
+    }
 
     private var currentMonthlyInvestmentEUR: Double {
         let invCatIDs = Set(categories.filter { $0.isInvestmentCategory }.map { $0.id })
@@ -47,11 +77,21 @@ struct RetirementView: View {
         requiredCorpusAtRetirement / pow(1 + preReturnPct / 100.0, yearsToRetire)
     }
 
+    /// Gap vs. Equivalent Lump Sum Today (using Liquid Investments only)
+    private var lumpSumGapTodayEUR: Double {
+        corpusNeededToday - currentLiquidInvestmentsEUR
+    }
+
+    private var remainingCorpusGapAtRetirementEUR: Double {
+        max(0, requiredCorpusAtRetirement - projectedLiquidInvestmentsEUR)
+    }
+
     private var requiredMonthlyContributionEUR: Double {
+        if remainingCorpusGapAtRetirementEUR <= 0 { return 0 }
         let months = max(1.0, yearsToRetire * 12.0)
         let rm = (preReturnPct / 100.0) / 12.0
-        if rm <= 0.00001 { return requiredCorpusAtRetirement / months }
-        return requiredCorpusAtRetirement * rm / (pow(1 + rm, months) - 1)
+        if rm <= 0.00001 { return remainingCorpusGapAtRetirementEUR / months }
+        return remainingCorpusGapAtRetirementEUR * rm / (pow(1 + rm, months) - 1)
     }
 
     private var monthlyGapEUR: Double {
@@ -76,21 +116,46 @@ struct RetirementView: View {
                     }
                 }
 
-                Section("Savings Target vs. Current Monthly Budget") {
-                    LabeledContent("Current Monthly Investing") {
+                Section {
+                    LabeledContent("Equivalent Lump Sum Today") {
+                        Text(MoneyFormatter.format(corpusNeededToday, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    }
+                    LabeledContent("Current Liquid Investments") {
+                        Text(MoneyFormatter.format(currentLiquidInvestmentsEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.subheadline.bold()).foregroundStyle(.blue).monospacedDigit()
+                    }
+                    LabeledContent(lumpSumGapTodayEUR > 0 ? "Lump Sum Gap Today" : "Lump Sum Surplus Today") {
+                        Text(MoneyFormatter.format(abs(lumpSumGapTodayEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.subheadline.bold())
+                            .foregroundStyle(lumpSumGapTodayEUR > 0 ? .orange : .green)
+                            .monospacedDigit()
+                    }
+                } header: {
+                    Text("Today's Liquid Comparison")
+                } footer: {
+                    Text("Compares the lump sum needed today against your liquid investments from Overview (ETFs, stocks, cash/gold). Excludes Pensions and Real Estate / House value.")
+                }
+
+                Section {
+                    LabeledContent("Required Monthly Investment") {
+                        Text(MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                            .font(.headline.bold()).monospacedDigit()
+                    }
+                    LabeledContent("Your Current Monthly Investing") {
                         Text(MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                             .font(.headline).foregroundStyle(.green).monospacedDigit()
                     }
-                    LabeledContent("Required Monthly Savings") {
-                        Text(MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.headline).monospacedDigit()
-                    }
-                    LabeledContent(monthlyGapEUR > 0 ? "Monthly Gap to Close" : "Monthly Surplus") {
+                    LabeledContent(monthlyGapEUR > 0 ? "Extra Needed / Month" : "Monthly Surplus") {
                         Text(MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                             .font(.headline.bold())
                             .foregroundStyle(monthlyGapEUR > 0 ? .orange : .green)
                             .monospacedDigit()
                     }
+                } header: {
+                    Text("Monthly Investment vs. Retirement Goal")
+                } footer: {
+                    Text("Dynamically calculates how much you need to invest each month until Age \(Int(retirementAge)) assuming your current liquid investments grow at \(String(format: "%.1f", preReturnPct))% p.a.")
                 }
 
                 Section("Interactive Assumptions") {

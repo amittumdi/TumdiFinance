@@ -3,67 +3,100 @@ import SwiftUI
 struct IndicesView: View {
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
+    @State private var showIndexPicker = false
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        Label("Live FX: 1 EUR = INR", systemImage: "arrow.left.arrow.right")
-                        Spacer()
-                        Text(String(format: "₹%.2f", marketService.eurInrRate))
-                            .font(.headline.bold())
-                            .monospacedDigit()
-                    }
-                    HStack {
-                        Label("Last Refresh", systemImage: "clock.arrow.circlepath")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if let updated = marketService.lastUpdated {
-                            Text(updated.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Cached / Not yet refreshed")
+            ScrollView {
+                VStack(spacing: 14) {
+                    // FX & Refresh Status Tile
+                    VStack(spacing: 8) {
+                        HStack {
+                            Label("Live FX: 1 EUR = INR", systemImage: "arrow.left.arrow.right")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text(String(format: "₹%.2f", marketService.eurInrRate))
+                                .font(.headline.bold())
+                                .monospacedDigit()
+                        }
+                        Divider()
+                        HStack {
+                            Label("Last Refresh", systemImage: "clock.arrow.circlepath")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            Spacer()
+                            if let updated = marketService.lastUpdated {
+                                Text(updated.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("Cached / Not yet refreshed")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
-                }
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-                Section("World Indices — Dynamic YTD, Trend & CAGRs") {
+                    // Section Header + Manage Button
+                    HStack {
+                        Text("Selected Indices (\(marketService.indices.count)/\(MarketDataService.maxSelectedIndices))")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            showIndexPicker = true
+                        } label: {
+                            Label("Choose Indices", systemImage: "slider.horizontal.3")
+                                .font(.caption.bold())
+                        }
+                    }
+                    .padding(.horizontal, 4)
+
+                    // Individual Tile per Index
                     ForEach(marketService.indices) { idx in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(idx.name).font(.headline)
-                                    Text("\(idx.region) • \(idx.symbol)").font(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(idx.name)
+                                        .font(.headline.bold())
+                                    Text("\(idx.region) • \(idx.symbol)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                VStack(alignment: .trailing) {
-                                    Text(idx.currentPrice > 0 ? String(format: "%.2f", idx.currentPrice) : "--")
-                                        .font(.headline.monospacedDigit())
-                                    Text(String(format: "%+.2f%% Today", idx.dailyChangePct))
-                                        .font(.caption.bold())
-                                        .foregroundStyle(idx.dailyChangePct >= 0 ? .green : .red)
-                                }
+                                Text(idx.currentPrice > 0 ? String(format: "%.2f", idx.currentPrice) : "--")
+                                    .font(.title3.bold().monospacedDigit())
                             }
 
-                            // Trend context row: 200-Day SMA & Distance from 52W High
+                            // 52W High & 52W Low actual index values
                             HStack(spacing: 12) {
-                                if let sma = idx.sma200, idx.currentPrice > 0 {
-                                    let diffPct = ((idx.currentPrice - sma) / sma) * 100.0
-                                    Label(String(format: "200D SMA: %+.1f%%", diffPct), systemImage: "waveform.path.ecg")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(diffPct >= 0 ? .green : .orange)
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.up.to.line")
+                                        .font(.caption2)
+                                        .foregroundStyle(.green)
+                                    Text("52W High:")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Text(idx.high52W.map { String(format: "%.2f", $0) } ?? "--")
+                                        .font(.caption2.bold().monospacedDigit())
                                 }
-                                if let distHigh = idx.distanceFrom52WHighPct {
-                                    Label(String(format: "52W High: %+.1f%%", distHigh), systemImage: "arrow.up.to.line")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(distHigh >= -5 ? .green : .secondary)
+                                Spacer()
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.down.to.line")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                    Text("52W Low:")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Text(idx.low52W.map { String(format: "%.2f", $0) } ?? "--")
+                                        .font(.caption2.bold().monospacedDigit())
                                 }
                             }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
 
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                                 ReturnBadge(label: "YTD", value: idx.ytdReturnPct)
@@ -75,19 +108,54 @@ struct IndicesView: View {
                                 ReturnBadge(label: "30Y", value: idx.cagr30Y)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .padding(14)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
+
+                    // Bottom Data Source Attribution
+                    Text("Market data source: Yahoo Finance (chart API)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary.opacity(0.8))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 6)
+                        .padding(.bottom, 16)
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
             }
+            .background(Color(.systemGroupedBackground))
             .refreshable {
                 await marketService.refreshLiveQuotes()
             }
             .navigationTitle("World Indices")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if marketService.isLoading { ProgressView() }
-                    else { Button { Task { await marketService.refreshLiveQuotes() } } label: { Image(systemName: "arrow.clockwise") } }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showIndexPicker = true
+                    } label: {
+                        Image(systemName: "checklist")
+                    }
+                    .accessibilityLabel("Choose Indices")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if marketService.isLoading {
+                        ProgressView()
+                    } else {
+                        Button {
+                            Task { await marketService.refreshLiveQuotes() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showIndexPicker) {
+                IndexPickerSheet(
+                    selectedSymbols: marketService.selectedSymbols,
+                    onSave: { newSelection in
+                        marketService.updateSelectedSymbols(newSelection)
+                    }
+                )
             }
         }
     }
@@ -113,5 +181,73 @@ struct ReturnBadge: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+private struct IndexPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draftSelection: Set<String>
+    let onSave: ([String]) -> Void
+
+    init(selectedSymbols: [String], onSave: @escaping ([String]) -> Void) {
+        _draftSelection = State(initialValue: Set(selectedSymbols))
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Select up to \(MarketDataService.maxSelectedIndices) indices from Yahoo Finance. Currently selected: \(draftSelection.count)/\(MarketDataService.maxSelectedIndices).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Available World Indices") {
+                    ForEach(MarketDataService.availableCatalog) { item in
+                        let isSelected = draftSelection.contains(item.symbol)
+                        let limitReached = draftSelection.count >= MarketDataService.maxSelectedIndices && !isSelected
+                        Button {
+                            if isSelected {
+                                draftSelection.remove(item.symbol)
+                            } else if !limitReached {
+                                draftSelection.insert(item.symbol)
+                            }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(limitReached ? .secondary : .primary)
+                                    Text("\(item.region) • \(item.symbol)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isSelected ? .blue : .secondary)
+                            }
+                        }
+                        .disabled(limitReached)
+                    }
+                }
+            }
+            .navigationTitle("Choose Indices")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let ordered = MarketDataService.availableCatalog
+                            .map { $0.symbol }
+                            .filter { draftSelection.contains($0) }
+                        onSave(ordered)
+                        dismiss()
+                    }
+                    .disabled(draftSelection.isEmpty)
+                }
+            }
+        }
     }
 }

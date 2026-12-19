@@ -1,16 +1,22 @@
 import Foundation
 import Combine
 
+struct IndexCatalogItem: Identifiable, Hashable {
+    var id: String { symbol }
+    let symbol: String
+    let name: String
+    let region: String
+}
+
 struct WorldIndexSnapshot: Identifiable, Codable {
     let id: UUID
     let symbol: String
     let name: String
     let region: String
     var currentPrice: Double
-    var dailyChangePct: Double
+    var high52W: Double?
+    var low52W: Double?
     var ytdReturnPct: Double?
-    var sma200: Double?
-    var distanceFrom52WHighPct: Double?
     var oneYearReturnPct: Double
     var cagr5Y: Double?
     var cagr10Y: Double?
@@ -24,10 +30,9 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         name: String,
         region: String,
         currentPrice: Double = 0,
-        dailyChangePct: Double = 0,
+        high52W: Double? = nil,
+        low52W: Double? = nil,
         ytdReturnPct: Double? = nil,
-        sma200: Double? = nil,
-        distanceFrom52WHighPct: Double? = nil,
         oneYearReturnPct: Double = 0,
         cagr5Y: Double? = nil,
         cagr10Y: Double? = nil,
@@ -40,10 +45,9 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         self.name = name
         self.region = region
         self.currentPrice = currentPrice
-        self.dailyChangePct = dailyChangePct
+        self.high52W = high52W
+        self.low52W = low52W
         self.ytdReturnPct = ytdReturnPct
-        self.sma200 = sma200
-        self.distanceFrom52WHighPct = distanceFrom52WHighPct
         self.oneYearReturnPct = oneYearReturnPct
         self.cagr5Y = cagr5Y
         self.cagr10Y = cagr10Y
@@ -55,31 +59,56 @@ struct WorldIndexSnapshot: Identifiable, Codable {
 
 @MainActor
 final class MarketDataService: ObservableObject {
-    @Published var indices: [WorldIndexSnapshot] = MarketDataService.initialIndexDefinitions
+    static let maxSelectedIndices = 10
+
+    static let availableCatalog: [IndexCatalogItem] = [
+        IndexCatalogItem(symbol: "^GSPC", name: "S&P 500", region: "USA"),
+        IndexCatalogItem(symbol: "^NDX", name: "Nasdaq 100", region: "USA"),
+        IndexCatalogItem(symbol: "^DJI", name: "Dow Jones Industrial", region: "USA"),
+        IndexCatalogItem(symbol: "^RUT", name: "Russell 2000", region: "USA"),
+        IndexCatalogItem(symbol: "^NSEI", name: "NIFTY 50", region: "India"),
+        IndexCatalogItem(symbol: "^BSESN", name: "BSE Sensex 30", region: "India"),
+        IndexCatalogItem(symbol: "URTH", name: "MSCI World", region: "Global"),
+        IndexCatalogItem(symbol: "ACWI", name: "MSCI All Country World", region: "Global"),
+        IndexCatalogItem(symbol: "EEM", name: "MSCI Emerging Markets", region: "Emerging"),
+        IndexCatalogItem(symbol: "^GDAXI", name: "DAX 40", region: "Germany"),
+        IndexCatalogItem(symbol: "^MDAXI", name: "MDAX", region: "Germany"),
+        IndexCatalogItem(symbol: "^STOXX50E", name: "EURO STOXX 50", region: "Europe"),
+        IndexCatalogItem(symbol: "^FTSE", name: "FTSE 100", region: "UK"),
+        IndexCatalogItem(symbol: "^FCHI", name: "CAC 40", region: "France"),
+        IndexCatalogItem(symbol: "^SSMI", name: "SMI Zurich", region: "Switzerland"),
+        IndexCatalogItem(symbol: "^N225", name: "Nikkei 225", region: "Japan"),
+        IndexCatalogItem(symbol: "^HSI", name: "Hang Seng", region: "Hong Kong"),
+        IndexCatalogItem(symbol: "^KS11", name: "KOSPI", region: "South Korea"),
+        IndexCatalogItem(symbol: "^AXJO", name: "ASX 200", region: "Australia"),
+        IndexCatalogItem(symbol: "GC=F", name: "Gold Futures", region: "Commodity")
+    ]
+
+    static let defaultSelectedSymbols: [String] = [
+        "^GSPC", "^NDX", "^NSEI", "^BSESN", "URTH", "EEM", "^GDAXI"
+    ]
+
+    @Published var selectedSymbols: [String] = MarketDataService.defaultSelectedSymbols
+    @Published var indices: [WorldIndexSnapshot] = []
     @Published var eurInrRate: Double = 98.50
     @Published var isLoading = false
     @Published var lastUpdated: Date?
 
-    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v10"
-    private let cacheKeyFX = "TumdiFinance_CachedFX_v10"
-    private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v10"
-
-    static let initialIndexDefinitions: [WorldIndexSnapshot] = [
-        WorldIndexSnapshot(symbol: "^GSPC", name: "S&P 500", region: "USA"),
-        WorldIndexSnapshot(symbol: "^NDX", name: "Nasdaq 100", region: "USA"),
-        WorldIndexSnapshot(symbol: "^NSEI", name: "NIFTY 50", region: "India"),
-        WorldIndexSnapshot(symbol: "^BSESN", name: "BSE Sensex 30", region: "India"),
-        WorldIndexSnapshot(symbol: "URTH", name: "MSCI World", region: "Global"),
-        WorldIndexSnapshot(symbol: "EEM", name: "MSCI EM", region: "Emerging"),
-        WorldIndexSnapshot(symbol: "^GDAXI", name: "DAX 40", region: "Germany")
-    ]
+    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v11"
+    private let cacheKeySelected = "TumdiFinance_SelectedSymbols_v11"
+    private let cacheKeyFX = "TumdiFinance_CachedFX_v11"
+    private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v11"
 
     init() {
         loadCache()
+        syncIndicesWithSelection()
     }
 
     private func loadCache() {
         let defaults = UserDefaults.standard
+        if let savedSyms = defaults.stringArray(forKey: cacheKeySelected), !savedSyms.isEmpty {
+            self.selectedSymbols = Array(savedSyms.prefix(Self.maxSelectedIndices))
+        }
         if let data = defaults.data(forKey: cacheKeyIndices),
            let decoded = try? JSONDecoder().decode([WorldIndexSnapshot].self, from: data),
            !decoded.isEmpty {
@@ -94,6 +123,7 @@ final class MarketDataService: ObservableObject {
 
     private func saveCache() {
         let defaults = UserDefaults.standard
+        defaults.set(selectedSymbols, forKey: cacheKeySelected)
         if let encoded = try? JSONEncoder().encode(indices) {
             defaults.set(encoded, forKey: cacheKeyIndices)
         }
@@ -103,25 +133,45 @@ final class MarketDataService: ObservableObject {
         }
     }
 
+    func updateSelectedSymbols(_ newSymbols: [String]) {
+        selectedSymbols = Array(newSymbols.prefix(Self.maxSelectedIndices))
+        syncIndicesWithSelection()
+        saveCache()
+        Task {
+            await refreshLiveQuotes()
+        }
+    }
+
+    private func syncIndicesWithSelection() {
+        var existingBySym: [String: WorldIndexSnapshot] = [:]
+        for item in indices { existingBySym[item.symbol] = item }
+        indices = selectedSymbols.compactMap { sym in
+            if let existing = existingBySym[sym] { return existing }
+            guard let cat = Self.availableCatalog.first(where: { $0.symbol == sym }) else { return nil }
+            return WorldIndexSnapshot(symbol: cat.symbol, name: cat.name, region: cat.region)
+        }
+    }
+
     func refreshLiveQuotes() async {
         isLoading = true
         defer { isLoading = false }
 
-        if let fxQuote = await fetchLatestPriceAndDailyChange(symbol: "EURINR=X") {
-            self.eurInrRate = fxQuote.price
+        if let fxSeries = await fetchDailyHistory(symbol: "EURINR=X", range: "5d"),
+           let latestFX = fxSeries.regularMarketPrice ?? fxSeries.points.last?.close {
+            self.eurInrRate = latestFX
         }
 
+        syncIndicesWithSelection()
         for idx in indices.indices {
             let sym = indices[idx].symbol
             if let history = await fetchDailyHistory(symbol: sym, range: "max"), !history.points.isEmpty {
                 let latestPrice = history.regularMarketPrice ?? history.points.last!.close
-                let dailyPct = history.dailyChangePct
+                let range52 = compute52WRange(points: history.points, endPrice: latestPrice)
 
                 indices[idx].currentPrice = latestPrice
-                indices[idx].dailyChangePct = dailyPct
+                indices[idx].high52W = range52.high
+                indices[idx].low52W = range52.low
                 indices[idx].ytdReturnPct = computeYTD(points: history.points, endPrice: latestPrice)
-                indices[idx].sma200 = computeSMA200(points: history.points)
-                indices[idx].distanceFrom52WHighPct = computeDistanceFrom52WHigh(points: history.points, endPrice: latestPrice)
                 indices[idx].oneYearReturnPct = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 1) ?? 0
                 indices[idx].cagr5Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 5)
                 indices[idx].cagr10Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 10)
@@ -141,16 +191,7 @@ final class MarketDataService: ObservableObject {
 
     private struct HistorySeries {
         let regularMarketPrice: Double?
-        let dailyChangePct: Double
         let points: [PricePoint]
-    }
-
-    private func fetchLatestPriceAndDailyChange(symbol: String) async -> (price: Double, dailyPct: Double)? {
-        guard let series = await fetchDailyHistory(symbol: symbol, range: "5d"),
-              let latest = series.regularMarketPrice ?? series.points.last?.close else {
-            return nil
-        }
-        return (latest, series.dailyChangePct)
     }
 
     private func fetchDailyHistory(symbol: String, range: String) async -> HistorySeries? {
@@ -183,17 +224,20 @@ final class MarketDataService: ObservableObject {
             guard !points.isEmpty else { return nil }
 
             let latestPrice = (meta["regularMarketPrice"] as? Double) ?? points.last!.close
-            let prevClose = (meta["previousClose"] as? Double) ?? (meta["chartPreviousClose"] as? Double) ?? latestPrice
-            let dailyPct = prevClose > 0 ? ((latestPrice - prevClose) / prevClose) * 100.0 : 0
-
-            return HistorySeries(
-                regularMarketPrice: latestPrice,
-                dailyChangePct: dailyPct,
-                points: points
-            )
+            return HistorySeries(regularMarketPrice: latestPrice, points: points)
         } catch {
             return nil
         }
+    }
+
+    private func compute52WRange(points: [PricePoint], endPrice: Double) -> (high: Double?, low: Double?) {
+        guard !points.isEmpty else { return (nil, nil) }
+        let oneYearAgoTs = Date().timeIntervalSince1970 - (365.25 * 86400.0)
+        let recent = points.filter { $0.timestamp >= oneYearAgoTs }.map { $0.close }
+        guard !recent.isEmpty else { return (nil, nil) }
+        let high = max(recent.max() ?? endPrice, endPrice)
+        let low = min(recent.min() ?? endPrice, endPrice)
+        return (high, low)
     }
 
     private func computeYTD(points: [PricePoint], endPrice: Double) -> Double? {
@@ -205,21 +249,6 @@ final class MarketDataService: ObservableObject {
         let anchor = points.last(where: { $0.timestamp < startTs }) ?? points.first(where: { $0.timestamp >= startTs })
         guard let base = anchor?.close, base > 0 else { return nil }
         return ((endPrice - base) / base) * 100.0
-    }
-
-    private func computeSMA200(points: [PricePoint]) -> Double? {
-        guard points.count >= 200 else { return nil }
-        let last200 = points.suffix(200)
-        let sum = last200.reduce(0.0) { $0 + $1.close }
-        return sum / 200.0
-    }
-
-    private func computeDistanceFrom52WHigh(points: [PricePoint], endPrice: Double) -> Double? {
-        guard endPrice > 0, !points.isEmpty else { return nil }
-        let oneYearAgoTs = Date().timeIntervalSince1970 - (365.25 * 86400.0)
-        let recent = points.filter { $0.timestamp >= oneYearAgoTs }
-        guard let high52W = recent.map({ $0.close }).max(), high52W > 0 else { return nil }
-        return ((endPrice - high52W) / high52W) * 100.0
     }
 
     private func computeDynamicCAGR(points: [PricePoint], endPrice: Double, years: Int) -> Double? {

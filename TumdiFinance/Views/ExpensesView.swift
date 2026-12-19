@@ -17,6 +17,8 @@ struct ExpensesView: View {
     @State private var showAddCategory = false
     @State private var editingExpense: ExpenseItem?
     @State private var editingIncome: IncomeItem?
+    @State private var editingCategory: CategoryDefinition?
+    @State private var categoryPendingDelete: CategoryDefinition?
 
     private var currency: AppCurrency {
         AppCurrency(rawValue: currencyRaw) ?? .eur
@@ -73,6 +75,23 @@ struct ExpensesView: View {
             return houseCreditInterestEUR
         }
         return 0
+    }
+
+    private func deleteCategorySafely(_ targetCat: CategoryDefinition) {
+        let remainingCats = categories.filter { $0.id != targetCat.id }
+        let fallbackCat = remainingCats.first(where: { !$0.isInvestmentCategory }) ?? remainingCats.first
+
+        let linkedExpenses = expenses.filter { $0.categoryId == targetCat.id }
+        for exp in linkedExpenses {
+            if let fallback = fallbackCat {
+                exp.categoryId = fallback.id
+                exp.categoryNameSnapshot = fallback.name
+            } else {
+                context.delete(exp)
+            }
+        }
+        context.delete(targetCat)
+        try? context.save()
     }
 
     var body: some View {
@@ -228,7 +247,7 @@ struct ExpensesView: View {
                     }
                 }
 
-                // 4. Editable Outflow Categories (House Credit Interest -> House Expenses; Principal -> Monthly Investments)
+                // 4. Editable Outflow Categories (Modify or Remove Categories + Edit Expenses)
                 ForEach(categories) { cat in
                     let catItems = expenses.filter { $0.categoryId == cat.id }
                     let baseSum = catItems.reduce(0) { $0 + $1.monthlyAmountEUR }
@@ -302,13 +321,41 @@ struct ExpensesView: View {
                             try? context.save()
                         }
                     } header: {
-                        HStack {
+                        HStack(spacing: 8) {
                             Label(cat.name, systemImage: cat.symbolName)
                                 .foregroundStyle(cat.swiftUIColor)
+                            if cat.isInvestmentCategory {
+                                Text("INVESTMENT")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.15), in: Capsule())
+                                    .foregroundStyle(.green)
+                            }
                             Spacer()
                             Text(MoneyFormatter.format(catSum, currency: currency, eurToInr: marketService.eurInrRate))
                                 .font(.caption.bold())
                                 .monospacedDigit()
+                            Button {
+                                editingCategory = cat
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Modify \(cat.name)")
+
+                            if categories.count > 1 {
+                                Button(role: .destructive) {
+                                    categoryPendingDelete = cat
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove \(cat.name)")
+                            }
                         }
                     }
                 }
@@ -335,6 +382,24 @@ struct ExpensesView: View {
                         .accessibilityLabel("Add Expense")
                     }
                 }
+            }
+            .alert(
+                "Remove Category?",
+                isPresented: Binding(
+                    get: { categoryPendingDelete != nil },
+                    set: { if !$0 { categoryPendingDelete = nil } }
+                ),
+                presenting: categoryPendingDelete
+            ) { cat in
+                Button("Remove", role: .destructive) {
+                    deleteCategorySafely(cat)
+                    categoryPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    categoryPendingDelete = nil
+                }
+            } message: { cat in
+                Text("Remove '\(cat.name)'? Any entries inside it will be moved to another category.")
             }
             .sheet(isPresented: $showAddExpense) {
                 ExpenseEditorSheet(
@@ -412,8 +477,41 @@ struct ExpensesView: View {
                 }
             }
             .sheet(isPresented: $showAddCategory) {
-                AddCategorySheet(nextOrder: categories.count) { newCat in
-                    context.insert(newCat)
+                CategoryEditorSheet(
+                    modeTitle: "New Category",
+                    confirmLabel: "Create",
+                    initialCategory: nil,
+                    nextOrder: categories.count
+                ) { name, sym, hex, isInvestment in
+                    context.insert(
+                        CategoryDefinition(
+                            name: name,
+                            symbolName: sym,
+                            colorHex: hex,
+                            isInvestmentCategory: isInvestment,
+                            sortOrder: categories.count
+                        )
+                    )
+                    try? context.save()
+                }
+            }
+            .sheet(item: $editingCategory) { cat in
+                CategoryEditorSheet(
+                    modeTitle: "Modify Category",
+                    confirmLabel: "Save",
+                    initialCategory: cat,
+                    nextOrder: cat.sortOrder,
+                    onDelete: categories.count > 1 ? {
+                        deleteCategorySafely(cat)
+                    } : nil
+                ) { name, sym, hex, isInvestment in
+                    cat.name = name
+                    cat.symbolName = sym
+                    cat.colorHex = hex
+                    cat.isInvestmentCategory = isInvestment
+                    for exp in expenses where exp.categoryId == cat.id {
+                        exp.categoryNameSnapshot = name
+                    }
                     try? context.save()
                 }
             }
@@ -592,26 +690,53 @@ private struct IncomeEditorSheet: View {
     }
 }
 
-// MARK: - Create Custom Category with SF Symbol Picker
-private struct AddCategorySheet: View {
+// MARK: - Create / Modify Category Sheet
+private struct CategoryEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
+
+    let modeTitle: String
+    let confirmLabel: String
     let nextOrder: Int
+    let onDelete: (() -> Void)?
+    let onSave: (String, String, String, Bool) -> Void
 
-    @State private var name = ""
-    @State private var selectedSymbol = "folder.fill"
-    @State private var selectedHex = "#2563EB"
-    @State private var isInvestment = false
-
-    let onCreate: (CategoryDefinition) -> Void
+    @State private var name: String
+    @State private var selectedSymbol: String
+    @State private var selectedHex: String
+    @State private var isInvestment: Bool
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+
+    init(
+        modeTitle: String,
+        confirmLabel: String,
+        initialCategory: CategoryDefinition?,
+        nextOrder: Int,
+        onDelete: (() -> Void)? = nil,
+        onSave: @escaping (String, String, String, Bool) -> Void
+    ) {
+        self.modeTitle = modeTitle
+        self.confirmLabel = confirmLabel
+        self.nextOrder = nextOrder
+        self.onDelete = onDelete
+        self.onSave = onSave
+
+        _name = State(initialValue: initialCategory?.name ?? "")
+        _selectedSymbol = State(initialValue: initialCategory?.symbolName ?? "folder.fill")
+        _selectedHex = State(initialValue: initialCategory?.colorHex ?? "#2563EB")
+        _isInvestment = State(initialValue: initialCategory?.isInvestmentCategory ?? false)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Category Name") {
+                Section {
                     TextField("e.g., Pet Care, Fitness, Childcare", text: $name)
                     Toggle("Investment / ETF / ETC Category", isOn: $isInvestment)
+                } header: {
+                    Text("Category Name")
+                } footer: {
+                    Text("Turn ON only for investment buckets (like ETFs/Gold). Investment categories automatically receive House Credit principal (Tilgung) and show ETF/Gold quick-select presets. Leave OFF for regular spending like Groceries.")
                 }
 
                 Section("Select Symbol") {
@@ -653,23 +778,27 @@ private struct AddCategorySheet: View {
                     }
                     .padding(.vertical, 4)
                 }
+
+                if let onDelete {
+                    Section {
+                        Button(role: .destructive) {
+                            onDelete()
+                            dismiss()
+                        } label: {
+                            Label("Remove This Category", systemImage: "trash.fill")
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                    }
+                }
             }
-            .navigationTitle("New Category")
+            .navigationTitle(modeTitle)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
+                    Button(confirmLabel) {
                         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
-                        onCreate(
-                            CategoryDefinition(
-                                name: trimmed,
-                                symbolName: selectedSymbol,
-                                colorHex: selectedHex,
-                                isInvestmentCategory: isInvestment,
-                                sortOrder: nextOrder
-                            )
-                        )
+                        onSave(trimmed, selectedSymbol, selectedHex, isInvestment)
                         dismiss()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
