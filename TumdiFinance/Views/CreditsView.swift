@@ -101,6 +101,9 @@ struct CreditsView: View {
                     .glassHero(theme: glassTheme, cornerRadius: 24)
                     .shadow(color: .black.opacity(0.16), radius: 12, x: 0, y: 6)
 
+                    // Sondertilgung & Payoff Simulator
+                    sondertilgungSimulatorCard
+
                     // 2. Loan Cards
                     ForEach(loans) { loan in
                         SwipeToDeleteContainer(entryTitle: loan.name, cornerRadius: 22) {
@@ -194,9 +197,206 @@ struct CreditsView: View {
             }
         }
     }
+    // MARK: - Sondertilgung & Payoff Simulator (#2)
+    @State private var simLoanID: UUID?
+    @State private var simExtraAnnualEUR: Double = 5000
+    @State private var simRefiRatePct: Double = 3.5
+
+    private var activeSimLoan: LoanItem? {
+        if let id = simLoanID, let match = loans.first(where: { $0.id == id }) {
+            return match
+        }
+        return loans.first
+    }
+
+    private struct SimPoint: Identifiable {
+        let id = UUID()
+        let month: Int
+        let baselineBalance: Double
+        let acceleratedBalance: Double
+    }
+
+    private func simulateSchedule(loan: LoanItem, extraAnnual: Double, refiRate: Double) -> (points: [SimPoint], months: Int, totalInterest: Double, endingBalance: Double) {
+        var baseBal = loan.currentRemainingBalanceEUR
+        var accBal = loan.currentRemainingBalanceEUR
+        let maxMonths = loan.isFullyAmortizing ? max(loan.durationMonths, 1) : max(loan.fixedInterestYears * 12, 1)
+        let fixedMonths = loan.isFullyAmortizing ? maxMonths : max(loan.fixedInterestYears * 12, 1)
+        var points: [SimPoint] = []
+        var accInterestSum = 0.0
+        var monthsTaken = 0
+
+        let step = max(1, maxMonths / 24)
+        for m in 1...maxMonths {
+            let activeRate = (!loan.isFullyAmortizing && m > fixedMonths) ? (refiRate / 100.0) : loan.annualInterestRate
+            let r = activeRate / 12.0
+
+            if baseBal > 0.01 {
+                let bInt = baseBal * r
+                let bPrin = min(baseBal, max(loan.monthlyEMI_EUR - bInt, 0))
+                baseBal = max(0, baseBal - bPrin)
+            }
+
+            if accBal > 0.01 {
+                monthsTaken = m
+                let aInt = accBal * r
+                accInterestSum += aInt
+                var aPrin = min(accBal, max(loan.monthlyEMI_EUR - aInt, 0))
+                if extraAnnual > 0 && m % 12 == 0 {
+                    let bonus = min(max(0, accBal - aPrin), extraAnnual)
+                    aPrin += bonus
+                }
+                accBal = max(0, accBal - aPrin)
+            }
+
+            if m == 1 || m % step == 0 || m == maxMonths {
+                points.append(SimPoint(month: m, baselineBalance: baseBal, acceleratedBalance: accBal))
+            }
+        }
+        return (points, monthsTaken, accInterestSum, accBal)
+    }
+
+    private var sondertilgungSimulatorCard: some View {
+        Group {
+            if let loan = activeSimLoan {
+                let baseSim = simulateSchedule(loan: loan, extraAnnual: 0, refiRate: simRefiRatePct)
+                let accSim = simulateSchedule(loan: loan, extraAnnual: simExtraAnnualEUR, refiRate: simRefiRatePct)
+                let interestSaved = max(0, baseSim.totalInterest - accSim.totalInterest)
+                let monthsSaved = max(0, baseSim.months - accSim.months)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sondertilgung & Payoff Simulator")
+                                .font(.headline.bold())
+                            Text("Extra annual principal & post-fixed rate impact")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if loans.count > 1 {
+                            Picker("Loan", selection: Binding<UUID>(
+                                get: { loan.id },
+                                set: { simLoanID = $0 }
+                            )) {
+                                ForEach(loans) { l in
+                                    Text(l.name).tag(l.id)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Annual Sondertilgung")
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            Text(MoneyFormatter.format(simExtraAnnualEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0) + " / yr")
+                                .font(.caption.bold())
+                                .foregroundStyle(glassTheme.mainColor)
+                                .monospacedDigit()
+                        }
+                        Slider(value: $simExtraAnnualEUR, in: 0...30000, step: 500)
+                            .tint(glassTheme.mainColor)
+                    }
+
+                    if !loan.isFullyAmortizing {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Post-Zinsbindung Rate")
+                                    .font(.caption.weight(.semibold))
+                                Spacer()
+                                Text(String(format: "%.2f%%", simRefiRatePct))
+                                    .font(.caption.bold())
+                                    .foregroundStyle(AppTheme.warmAmber)
+                                    .monospacedDigit()
+                            }
+                            Slider(value: $simRefiRatePct, in: 1.0...7.5, step: 0.25)
+                                .tint(AppTheme.warmAmber)
+                        }
+                    }
+
+                    Chart(accSim.points) { pt in
+                        LineMark(
+                            x: .value("Month", pt.month),
+                            y: .value("Balance", pt.acceleratedBalance)
+                        )
+                        .foregroundStyle(Color(hex: "#34D399") ?? .green)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+
+                        if let basePt = baseSim.points.first(where: { $0.month == pt.month }) {
+                            LineMark(
+                                x: .value("Month", basePt.month),
+                                y: .value("Baseline", basePt.baselineBalance)
+                            )
+                            .foregroundStyle(AppTheme.warmAmber.opacity(0.75))
+                            .lineStyle(StrokeStyle(lineWidth: 1.8, dash: [4, 3]))
+                        }
+                    }
+                    .frame(height: 150)
+
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Interest Saved")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(MoneyFormatter.format(interestSaved, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                .font(.subheadline.bold())
+                                .foregroundStyle(Color(hex: "#34D399") ?? .green)
+                                .monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .glassInset(theme: glassTheme, cornerRadius: 12)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Time Shaved")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text("\(monthsSaved) mos")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(glassTheme.mainColor)
+                                .monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .glassInset(theme: glassTheme, cornerRadius: 12)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(loan.isFullyAmortizing ? "End Balance" : "Restschuld")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(MoneyFormatter.format(accSim.endingBalance, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.primary)
+                                .monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .glassInset(theme: glassTheme, cornerRadius: 12)
+                    }
+
+                    Button {
+                        loan.annualSondertilgungEUR = simExtraAnnualEUR
+                        if !loan.isFullyAmortizing {
+                            loan.postFixedRefinanceRate = simRefiRatePct / 100.0
+                        }
+                        try? context.save()
+                    } label: {
+                        Label("Apply Sondertilgung to \(loan.name)", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(glassTheme.mainColor)
+                }
+                .padding(18)
+                .glassPanel(theme: glassTheme, cornerRadius: 24)
+            }
+        }
+    }
+
 }
-
-
 private struct CreditCardView: View {
     @Environment(\.isSwipingLeft) private var isSwipingLeft
     let loan: LoanItem

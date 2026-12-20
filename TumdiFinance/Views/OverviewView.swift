@@ -12,6 +12,7 @@ struct OverviewView: View {
     }
 
     @Query(sort: \UserProfile.name) private var profiles: [UserProfile]
+    @Query(sort: \NetWorthSnapshot.recordedAt) private var allSnapshots: [NetWorthSnapshot]
     @Query(sort: \IncomeItem.title) private var allIncomes: [IncomeItem]
     @Query(sort: \CategoryDefinition.sortOrder) private var allCategories: [CategoryDefinition]
     @Query(sort: \ExpenseItem.title) private var allExpenses: [ExpenseItem]
@@ -143,6 +144,9 @@ struct OverviewView: View {
                 VStack(spacing: 18) {
                     SampleDataWarningBanner(sampleCount: sampleItemCount)
 
+                    // On-Device AI Copilot (Hybrid Local Engine + Apple On-Device Model)
+                    onDeviceAICopilotCard
+
                     // 1. Modern Net Worth & Gross Wealth Hero Card
                     heroWealthCard
 
@@ -151,6 +155,8 @@ struct OverviewView: View {
 
                     // 3. Wealth Allocation Donut + Editable Wealth Positions (+ Add / Edit)
                     wealthAllocationCard
+
+                    netWorthHistoryAndExportCard
 
                     // 4. Monthly Outflow Mix (Synced with Monthly Tab Categories & Non-House EMIs)
                     monthlyOutflowMixCard
@@ -521,9 +527,261 @@ struct OverviewView: View {
         .glassPanel(theme: glassTheme, cornerRadius: 24)
         .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
+    // MARK: - Net Worth History & CSV Export (#3)
+    @State private var snapshotRange: String = "All"
+    @State private var csvExportURL: URL?
+
+    private var profileSnapshots: [NetWorthSnapshot] {
+        let list = allSnapshots.filter { $0.profileId == currentProfileId }
+        let cutoff: Date? = {
+            switch snapshotRange {
+            case "3M": return Calendar.current.date(byAdding: .month, value: -3, to: Date())
+            case "6M": return Calendar.current.date(byAdding: .month, value: -6, to: Date())
+            case "1Y": return Calendar.current.date(byAdding: .year, value: -1, to: Date())
+            default: return nil
+            }
+        }()
+        if let cutoff {
+            return list.filter { $0.recordedAt >= cutoff }
+        }
+        return list
+    }
+
+    private func recordNetWorthSnapshot() {
+        let snap = NetWorthSnapshot(
+            profileId: currentProfileId,
+            recordedAt: Date(),
+            grossWealthEUR: totalGrossWealthEUR,
+            totalDebtEUR: totalDebtEUR,
+            netWorthEUR: netWorthEUR,
+            monthlyNetBalanceEUR: netCashflowEUR
+        )
+        context.insert(snap)
+        try? context.save()
+        csvExportURL = LocalBackupManager.exportCSV(context: context, profileId: currentProfileId)
+    }
+
+    private var netWorthHistoryAndExportCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Net Worth History & Export")
+                        .font(.headline.bold())
+                    Text("Snapshots & CSV data export")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    recordNetWorthSnapshot()
+                } label: {
+                    Label("Snapshot", systemImage: "camera.badge.clock")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .tint(glassTheme.mainColor)
+
+                if let url = csvExportURL ?? LocalBackupManager.exportCSV(context: context, profileId: currentProfileId) {
+                    ShareLink(item: url) {
+                        Label("CSV", systemImage: "tablecells")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(AppTheme.warmAmber)
+                }
+            }
+
+            Picker("Range", selection: $snapshotRange) {
+                Text("3M").tag("3M")
+                Text("6M").tag("6M")
+                Text("1Y").tag("1Y")
+                Text("All").tag("All")
+            }
+            .pickerStyle(.segmented)
+
+            if profileSnapshots.isEmpty {
+                VStack(spacing: 6) {
+                    Text("No snapshots recorded yet")
+                        .font(.subheadline.weight(.medium))
+                    Text("Tap Snapshot to log your current net worth (\(MoneyFormatter.format(netWorthEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))) and export CSV.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .glassInset(theme: glassTheme, cornerRadius: 14)
+            } else {
+                Chart(profileSnapshots) { snap in
+                    AreaMark(
+                        x: .value("Date", snap.recordedAt),
+                        y: .value("Net Worth", snap.netWorthEUR)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [glassTheme.mainColor.opacity(0.32), glassTheme.mainColor.opacity(0.02)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    LineMark(
+                        x: .value("Date", snap.recordedAt),
+                        y: .value("Net Worth", snap.netWorthEUR)
+                    )
+                    .foregroundStyle(glassTheme.mainColor)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2))
+                }
+                .frame(height: 150)
+            }
+        }
+        .padding(18)
+        .glassPanel(theme: glassTheme, cornerRadius: 24)
+    }
+
+
+    // MARK: - Local-First Hybrid AI Copilot (On-Device Only, Zero External Transfer)
+    @StateObject private var localAIEngine = LocalAIEngine()
+    @State private var aiNarrativeText: String = ""
+    @State private var isGeneratingAINarrative: Bool = false
+
+    private var liquidWealthEUR: Double {
+        pillars
+            .filter { p in
+                let c = p.category.lowercased()
+                return !c.contains("pension") && !c.contains("riester") && !c.contains("rürup") && !c.contains("ruerup") && !c.contains("bav") && !c.contains("real estate") && !c.contains("house") && !c.contains("immobil")
+            }
+            .reduce(0) { $0 + $1.currentValueEUR }
+    }
+
+    private var aiContextSnapshot: LocalFinancialContextSnapshot {
+        let activeName = profiles.first(where: { $0.id == currentProfileId })?.name ?? "Active Profile"
+        let highestLoan = loans.max(by: { $0.annualInterestRate < $1.annualInterestRate })
+        let sortedSnaps = allSnapshots.filter { $0.profileId == currentProfileId }.sorted { $0.recordedAt < $1.recordedAt }
+        let snapDelta: Double? = {
+            guard sortedSnaps.count >= 2 else { return nil }
+            let prev = sortedSnaps[sortedSnaps.count - 2].netWorthEUR
+            let last = sortedSnaps[sortedSnaps.count - 1].netWorthEUR
+            return last - prev
+        }()
+        return LocalFinancialContextSnapshot(
+            profileName: activeName,
+            monthlyIncomeEUR: totalIncomeEUR,
+            monthlyOutflowEUR: totalOutflowEUR,
+            netCashflowEUR: netCashflowEUR,
+            savingsRatePct: savingsRatePct,
+            grossWealthEUR: totalGrossWealthEUR,
+            liquidWealthEUR: liquidWealthEUR,
+            totalDebtEUR: totalDebtEUR,
+            netWorthEUR: netWorthEUR,
+            highestAprLoanName: highestLoan?.name,
+            highestAprPct: (highestLoan?.annualInterestRate ?? 0) * 100.0,
+            snapshotCount: sortedSnaps.count,
+            latestSnapshotDeltaEUR: snapDelta
+        )
+    }
+
+    private var onDeviceAICopilotCard: some View {
+        let insights = localAIEngine.buildDeterministicInsights(from: aiContextSnapshot)
+        let displayedSummary = aiNarrativeText.isEmpty
+            ? localAIEngine.buildDeterministicSummary(from: aiContextSnapshot, currency: currency, eurToInr: marketService.eurInrRate)
+            : aiNarrativeText
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "cpu.fill")
+                            .foregroundStyle(glassTheme.mainColor)
+                        Text("On-Device AI Copilot")
+                            .font(.headline.bold())
+                    }
+                    Text(localAIEngine.mode.rawValue)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(glassTheme.mainColor)
+                }
+                Spacer()
+                Button {
+                    Task {
+                        isGeneratingAINarrative = true
+                        await localAIEngine.generateHybridNarrative(
+                            from: aiContextSnapshot,
+                            currency: currency,
+                            eurToInr: marketService.eurInrRate
+                        )
+                        aiNarrativeText = localAIEngine.narrativeSummary
+                        isGeneratingAINarrative = false
+                    }
+                } label: {
+                    if isGeneratingAINarrative {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Label("Analyze", systemImage: "sparkles")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(glassTheme.mainColor)
+            }
+
+            Text(displayedSummary)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassInset(theme: glassTheme, cornerRadius: 14)
+
+            VStack(spacing: 8) {
+                ForEach(insights) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        Circle()
+                            .fill(Color(hex: item.severityColorHex) ?? glassTheme.mainColor)
+                            .frame(width: 8, height: 8)
+                            .padding(.top, 5)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(item.title)
+                                    .font(.caption.weight(.semibold))
+                                Spacer()
+                                Text(item.metricText)
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(Color(hex: item.severityColorHex) ?? glassTheme.mainColor)
+                                    .monospacedDigit()
+                            }
+                            Text(item.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(10)
+                    .glassInset(theme: glassTheme, cornerRadius: 12)
+                }
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Color(hex: "#10B981") ?? .green)
+                Text(localAIEngine.aiStatusNote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(18)
+        .glassPanel(theme: glassTheme, cornerRadius: 24)
+        .onAppear {
+            localAIEngine.refreshAvailability()
+            if aiNarrativeText.isEmpty {
+                aiNarrativeText = localAIEngine.buildDeterministicSummary(
+                    from: aiContextSnapshot,
+                    currency: currency,
+                    eurToInr: marketService.eurInrRate
+                )
+            }
+        }
+    }
+
 }
-
-
 private struct HeroMetricChip: View {
     @Environment(\.colorScheme) private var colorScheme
     let icon: String

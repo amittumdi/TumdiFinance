@@ -20,6 +20,7 @@
           "path": "Service",
           "children": [
             { "path": "FinanceModels.swift", "target-membership": [ "TumdiFinance/compile-sources" ] },
+            { "path": "LocalAIEngine.swift", "target-membership": [ "TumdiFinance/compile-sources" ] },
             { "path": "MarketDataService.swift", "target-membership": [ "TumdiFinance/compile-sources" ] },
           ],
         }, {

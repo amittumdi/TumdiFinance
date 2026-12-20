@@ -499,6 +499,45 @@ final class UserProfile {
 }
 
 @Model
+final class NetWorthSnapshot {
+    @Attribute(.unique) var id: UUID
+    var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    var recordedAt: Date
+    var label: String
+    var grossWealthEUR: Double
+    var totalDebtEUR: Double
+    var netWorthEUR: Double
+    var monthlyNetBalanceEUR: Double
+
+    init(
+        id: UUID = UUID(),
+        profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
+        recordedAt: Date = Date(),
+        label: String = "",
+        grossWealthEUR: Double,
+        totalDebtEUR: Double,
+        netWorthEUR: Double,
+        monthlyNetBalanceEUR: Double = 0
+    ) {
+        self.id = id
+        self.profileId = profileId
+        self.recordedAt = recordedAt
+        self.label = label.isEmpty ? Self.defaultLabel(for: recordedAt) : label
+        self.grossWealthEUR = grossWealthEUR
+        self.totalDebtEUR = totalDebtEUR
+        self.netWorthEUR = netWorthEUR
+        self.monthlyNetBalanceEUR = monthlyNetBalanceEUR
+    }
+
+    static func defaultLabel(for date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MMM yyyy"
+        return fmt.string(from: date)
+    }
+}
+
+
+@Model
 final class WealthPillar {
     @Attribute(.unique) var id: UUID
     var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
@@ -1049,6 +1088,82 @@ enum LocalBackupManager {
         }
         try? context.save()
         return true
+    }
+
+    static func exportCSV(context: ModelContext, profileId: UUID) -> URL? {
+        let pillars = ((try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []).filter { $0.profileId == profileId }
+        let loans = ((try? context.fetch(FetchDescriptor<LoanItem>())) ?? []).filter { $0.profileId == profileId }
+        let incomes = ((try? context.fetch(FetchDescriptor<IncomeItem>())) ?? []).filter { $0.profileId == profileId }
+        let expenses = ((try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []).filter { $0.profileId == profileId }
+        let snapshots = ((try? context.fetch(FetchDescriptor<NetWorthSnapshot>())) ?? []).filter { $0.profileId == profileId }.sorted { $0.recordedAt < $1.recordedAt }
+
+        func esc(_ s: String) -> String {
+            "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+
+        var lines: [String] = []
+        lines.append("Section,Title,Category_or_Group,Amount_EUR,Secondary_EUR,Date_or_Note")
+
+        for p in pillars {
+            lines.append([
+                "Wealth",
+                esc(p.name),
+                esc(p.category),
+                String(format: "%.2f", p.currentValueEUR),
+                String(format: "%.2f", p.projected2030EUR),
+                esc(p.taxBucket)
+            ].joined(separator: ","))
+        }
+
+        for l in loans {
+            lines.append([
+                "Credit",
+                esc(l.name),
+                esc(l.instituteName),
+                String(format: "%.2f", l.currentRemainingBalanceEUR),
+                String(format: "%.2f", l.monthlyEMI_EUR),
+                esc(l.repaymentTypeBadge)
+            ].joined(separator: ","))
+        }
+
+        for inc in incomes {
+            lines.append([
+                "Income",
+                esc(inc.title),
+                esc(inc.sourceGroup),
+                String(format: "%.2f", inc.monthlyAmountEUR),
+                "0.00",
+                esc("Monthly Inflow")
+            ].joined(separator: ","))
+        }
+
+        for exp in expenses {
+            lines.append([
+                "Expense",
+                esc(exp.title),
+                esc(exp.categoryNameSnapshot),
+                String(format: "%.2f", exp.monthlyNormalizedAmountEUR),
+                String(format: "%.2f", exp.monthlyAmountEUR),
+                esc(exp.frequency.rawValue)
+            ].joined(separator: ","))
+        }
+
+        let df = ISO8601DateFormatter()
+        for snap in snapshots {
+            lines.append([
+                "NetWorthSnapshot",
+                esc(snap.label),
+                "Net Worth",
+                String(format: "%.2f", snap.netWorthEUR),
+                String(format: "%.2f", snap.grossWealthEUR),
+                esc(df.string(from: snap.recordedAt))
+            ].joined(separator: ","))
+        }
+
+        let csvString = lines.joined(separator: "\n")
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("TumdiFinance_Export.csv")
+        try? csvString.data(using: .utf8)?.write(to: tempURL, options: .atomic)
+        return tempURL
     }
 }
 

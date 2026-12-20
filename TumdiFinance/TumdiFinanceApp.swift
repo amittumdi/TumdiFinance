@@ -12,7 +12,8 @@ struct TumdiFinanceApp: App {
             ExpenseItem.self,
             LoanItem.self,
             WealthPillar.self,
-            UserProfile.self
+            UserProfile.self,
+            NetWorthSnapshot.self
         ])
         let config = ModelConfiguration(
             "TumdiFinanceLocalStore",

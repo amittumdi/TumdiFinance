@@ -269,6 +269,8 @@ struct RetirementView: View {
                     .padding(16)
                     .glassPanel(theme: glassTheme, cornerRadius: 22)
 
+                    scenarioStressCard
+
                     // 4. Interactive Assumptions Card
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Interactive Assumptions")
@@ -365,8 +367,174 @@ struct RetirementView: View {
         }
         .padding(.vertical, 4)
     }
-}
+    // MARK: - Scenario & Stress Simulator State (#2)
+    @State private var selectedPreset: String = "Base"
+    @State private var stressTestEnabled: Bool = false
+    @State private var extraLumpSumTodayEUR: Double = 0
 
+    // Effective rates after optional adverse stress shock:
+    // - Pre-retirement return: -1.5% (floor 1.0%)
+    // - Post-retirement return: -1.0% (floor 1.0%)
+    // - Inflation rate: +1.5% (cap 8.0%)
+    private var effectivePreReturnPct: Double {
+        stressTestEnabled ? max(1.0, preReturnPct - 1.5) : preReturnPct
+    }
+    private var effectivePostReturnPct: Double {
+        stressTestEnabled ? max(1.0, postReturnPct - 1.0) : postReturnPct
+    }
+    private var effectiveInflationPct: Double {
+        stressTestEnabled ? min(8.0, inflationPct + 1.5) : inflationPct
+    }
+    private var effectiveLiquidEUR: Double {
+        currentLiquidInvestmentsEUR + extraLumpSumTodayEUR
+    }
+    private var stressedInflatedNeed: Double {
+        monthlyNeedTodayEUR * pow(1 + effectiveInflationPct / 100.0, yearsToRetire)
+    }
+    private var stressedCorpusAtRet: Double {
+        let r = effectivePostReturnPct / 100.0
+        let g = effectiveInflationPct / 100.0
+        let cf = stressedInflatedNeed * 12.0
+        let n = yearsInRetirement
+        if abs(r - g) < 0.0001 { return cf * n / (1 + r) }
+        return cf * (1 - pow((1 + g) / (1 + r), n)) / (r - g)
+    }
+    private var stressedProjectedLiquidEUR: Double {
+        effectiveLiquidEUR * pow(1 + effectivePreReturnPct / 100.0, yearsToRetire)
+    }
+    private var stressedGapAtRetEUR: Double {
+        max(0, stressedCorpusAtRet - stressedProjectedLiquidEUR)
+    }
+    private var stressedMonthlyNeededEUR: Double {
+        let r = effectivePreReturnPct / 1200.0
+        let n = yearsToRetire * 12.0
+        guard n > 0 else { return stressedGapAtRetEUR }
+        if r < 0.00001 { return stressedGapAtRetEUR / n }
+        return stressedGapAtRetEUR * r / (pow(1 + r, n) - 1)
+    }
+    private var monthlyDeltaVsPlanEUR: Double {
+        stressedMonthlyNeededEUR - requiredMonthlyContributionEUR
+    }
+
+    private func applyPreset(_ name: String, pre: Double, post: Double, inf: Double, resetStress: Bool = false) {
+        selectedPreset = name
+        preReturnPct = pre
+        postReturnPct = post
+        inflationPct = inf
+        if resetStress {
+            stressTestEnabled = false
+        }
+    }
+
+    @ViewBuilder
+    private func presetButton(_ title: String, key: String, pre: Double, post: Double, inf: Double, resetStress: Bool = false) -> some View {
+        let isSelected = (selectedPreset == key)
+        if isSelected {
+            Button(title) {
+                applyPreset(key, pre: pre, post: post, inf: inf, resetStress: resetStress)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(glassTheme.mainColor)
+            .font(.caption.weight(.semibold))
+        } else {
+            Button(title) {
+                applyPreset(key, pre: pre, post: post, inf: inf, resetStress: resetStress)
+            }
+            .buttonStyle(.bordered)
+            .tint(.secondary)
+            .font(.caption.weight(.semibold))
+        }
+    }
+
+    private var scenarioStressCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Scenario & Stress Simulator")
+                        .font(.headline.bold())
+                    Text(stressTestEnabled
+                         ? "Stress ON: Pre \(String(format: "%.1f%%", effectivePreReturnPct)) • Post \(String(format: "%.1f%%", effectivePostReturnPct)) • Inf \(String(format: "%.2f%%", effectiveInflationPct))"
+                         : "Active (\(selectedPreset)): Pre \(String(format: "%.1f%%", preReturnPct)) • Post \(String(format: "%.1f%%", postReturnPct)) • Inf \(String(format: "%.2f%%", inflationPct))")
+                        .font(.caption)
+                        .foregroundStyle(stressTestEnabled ? AppTheme.warmAmber : .secondary)
+                        .monospacedDigit()
+                }
+                Spacer()
+                Toggle("Stress", isOn: $stressTestEnabled)
+                    .labelsHidden()
+                    .tint(AppTheme.warmAmber)
+            }
+
+            HStack(spacing: 8) {
+                presetButton("Base", key: "Base", pre: 6.0, post: 5.0, inf: 3.0, resetStress: true)
+                presetButton("Conservative", key: "Conservative", pre: 4.5, post: 3.5, inf: 3.5)
+                presetButton("Growth", key: "Growth", pre: 7.5, post: 5.5, inf: 2.5)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("One-Time Lump Sum Today")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text(MoneyFormatter.format(extraLumpSumTodayEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                        .font(.caption.bold())
+                        .foregroundStyle(glassTheme.mainColor)
+                        .monospacedDigit()
+                }
+                Slider(value: $extraLumpSumTodayEUR, in: 0...100000, step: 5000)
+                    .tint(glassTheme.mainColor)
+            }
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stressTestEnabled ? "Stressed Monthly Need" : "Scenario Monthly Need")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(MoneyFormatter.format(stressedMonthlyNeededEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0) + "/mo")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(stressTestEnabled ? AppTheme.warmAmber : glassTheme.mainColor)
+                        .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .glassInset(theme: glassTheme, cornerRadius: 12)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Corpus Gap @ Ret.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(MoneyFormatter.format(stressedGapAtRetEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.primary)
+                        .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .glassInset(theme: glassTheme, cornerRadius: 12)
+            }
+
+            HStack {
+                Text("Plan Monthly Need: \(MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))/mo")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer()
+                let deltaSign = monthlyDeltaVsPlanEUR >= 0 ? "+" : "-"
+                Text("Delta: \(deltaSign)\(MoneyFormatter.format(abs(monthlyDeltaVsPlanEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))/mo")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(monthlyDeltaVsPlanEUR > 0 ? AppTheme.warmAmber : Color(hex: "#34D399") ?? .green)
+                    .monospacedDigit()
+            }
+
+            Text("Stress shock shifts pre-return -1.5% (min 1%), post-return -1.0% (min 1%), and inflation +1.5% (max 8%).")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(18)
+        .glassPanel(theme: glassTheme, cornerRadius: 24)
+    }
+
+}
 struct SliderRow: View {
     @Environment(\.colorScheme) private var colorScheme
     let label: String
