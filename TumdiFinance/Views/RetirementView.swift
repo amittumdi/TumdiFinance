@@ -2,24 +2,60 @@ import SwiftUI
 import SwiftData
 
 struct RetirementView: View {
-    @Query(sort: \CategoryDefinition.sortOrder) private var categories: [CategoryDefinition]
-    @Query(sort: \ExpenseItem.title) private var expenses: [ExpenseItem]
-    @Query(sort: \LoanItem.principalEUR, order: .reverse) private var loans: [LoanItem]
-    @Query(sort: \WealthPillar.currentValueEUR, order: .reverse) private var pillars: [WealthPillar]
+    @Query(sort: \CategoryDefinition.sortOrder) private var allCategories: [CategoryDefinition]
+    @Query(sort: \ExpenseItem.title) private var allExpenses: [ExpenseItem]
+    @Query(sort: \WealthPillar.currentValueEUR, order: .reverse) private var allPillars: [WealthPillar]
+    @Query(sort: \UserProfile.name) private var profiles: [UserProfile]
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var colorScheme
+    private var glassTheme: GlassThemeEngine {
+        let spec = GlassTabSpec.spec(forTab: 4)
+        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
+    }
 
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
-
-    @State private var currentAge: Double = 42
+    @Binding var activeProfileID: String
     @State private var retirementAge: Double = 55
     @State private var lifeExpectancy: Double = 99
     @State private var monthlyNeedTodayEUR: Double = 2500
     @State private var preReturnPct: Double = 6.0
     @State private var postReturnPct: Double = 5.0
     @State private var inflationPct: Double = 3.0
+    @State private var loadedProfileID: UUID?
+
+
+    private var currentProfileId: UUID {
+        activeProfile?.id ?? LaunchDummySeedData.unownedID
+    }
+    private var categories: [CategoryDefinition] { allCategories.filter { $0.profileId == currentProfileId } }
+    private var expenses: [ExpenseItem] { allExpenses.filter { $0.profileId == currentProfileId } }
+    private var pillars: [WealthPillar] { allPillars.filter { $0.profileId == currentProfileId } }
+    private var sampleRetirementCount: Int {
+        pillars.filter { $0.isSampleData }.count + expenses.filter { $0.isSampleData }.count
+    }
 
     private var currency: AppCurrency { AppCurrency(rawValue: currencyRaw) ?? .eur }
-    private var yearsToRetire: Double { max(0, retirementAge - currentAge) }
+
+    private var activeProfile: UserProfile? {
+        if let uuid = UUID(uuidString: activeProfileID),
+           let match = profiles.first(where: { $0.id == uuid }) {
+            return match
+        }
+        return profiles.first
+    }
+
+    private var fixedCurrentAge: Int {
+        activeProfile?.currentAge ?? 35
+    }
+
+    private var maxRetirementAge: Double {
+        let official = activeProfile?.officialRetirementAge ?? 67
+        return Double(max(fixedCurrentAge, official))
+    }
+
+    private var yearsToRetire: Double { max(0, retirementAge - Double(fixedCurrentAge)) }
     private var yearsInRetirement: Double { max(1, lifeExpectancy - retirementAge) }
 
     /// Liquid investments only from Overview tab (strictly excludes Pension & Real Estate / House)
@@ -51,11 +87,12 @@ struct RetirementView: View {
         currentLiquidInvestmentsEUR * pow(1 + preReturnPct / 100.0, yearsToRetire)
     }
 
+    /// STRICTLY Monthly Investments ONLY (excludes House Credit Principal per requirement)
     private var currentMonthlyInvestmentEUR: Double {
         let invCatIDs = Set(categories.filter { $0.isInvestmentCategory }.map { $0.id })
-        let baseInv = expenses.filter { invCatIDs.contains($0.categoryId) }.reduce(0) { $0 + $1.monthlyAmountEUR }
-        let housePrincipal = loans.filter { $0.isHouseCredit }.reduce(0) { $0 + $1.investmentAllocationEUR }
-        return baseInv + housePrincipal
+        return expenses
+            .filter { invCatIDs.contains($0.categoryId) }
+            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
     }
 
     private var inflatedMonthlyNeed: Double {
@@ -77,7 +114,6 @@ struct RetirementView: View {
         requiredCorpusAtRetirement / pow(1 + preReturnPct / 100.0, yearsToRetire)
     }
 
-    /// Gap vs. Equivalent Lump Sum Today (using Liquid Investments only)
     private var lumpSumGapTodayEUR: Double {
         corpusNeededToday - currentLiquidInvestmentsEUR
     }
@@ -98,100 +134,265 @@ struct RetirementView: View {
         requiredMonthlyContributionEUR - currentMonthlyInvestmentEUR
     }
 
+    private func loadFromActiveProfile() {
+        guard let p = activeProfile else { return }
+        loadedProfileID = p.id
+        let minRet = Double(fixedCurrentAge)
+        let maxRet = maxRetirementAge
+        retirementAge = min(max(p.retirementAge, minRet), maxRet)
+        lifeExpectancy = p.lifeExpectancy
+        monthlyNeedTodayEUR = p.monthlyNeedTodayEUR
+        preReturnPct = p.preReturnPct
+        postReturnPct = p.postReturnPct
+        inflationPct = p.inflationPct
+    }
+
+    private func persistToActiveProfile() {
+        guard let p = activeProfile, loadedProfileID == p.id else { return }
+        p.retirementAge = retirementAge
+        p.lifeExpectancy = lifeExpectancy
+        p.monthlyNeedTodayEUR = monthlyNeedTodayEUR
+        p.preReturnPct = preReturnPct
+        p.postReturnPct = postReturnPct
+        p.inflationPct = inflationPct
+        try? context.save()
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Required Retirement Corpus") {
-                    LabeledContent("Inflated Monthly Need (Age \(Int(retirementAge)))") {
-                        Text(MoneyFormatter.format(inflatedMonthlyNeed, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.headline.bold()).monospacedDigit()
-                    }
-                    LabeledContent("Corpus Needed at Age \(Int(retirementAge))") {
+            ScrollView {
+                VStack(spacing: 16) {
+                    SampleDataWarningBanner(sampleCount: sampleRetirementCount)
+
+                    // 1. Hero Retirement Target Card
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(AppTheme.warmAmber)
+                                .frame(width: 7, height: 7)
+                            Text("CORPUS NEEDED AT AGE \(Int(retirementAge))")
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.8)
+                                .foregroundStyle(glassTheme.heroSecondaryInk)
+                            Spacer()
+                            if let name = activeProfile?.name, !name.isEmpty {
+                                Text(name)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(glassTheme.heroSecondaryInk)
+                            }
+                        }
+
                         Text(MoneyFormatter.format(requiredCorpusAtRetirement, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.title3.bold()).foregroundStyle(.blue).monospacedDigit()
-                    }
-                    LabeledContent("Equivalent Lump Sum Today") {
-                        Text(MoneyFormatter.format(corpusNeededToday, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.headline).foregroundStyle(.green).monospacedDigit()
-                    }
-                }
-
-                Section {
-                    LabeledContent("Equivalent Lump Sum Today") {
-                        Text(MoneyFormatter.format(corpusNeededToday, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.subheadline.weight(.semibold)).monospacedDigit()
-                    }
-                    LabeledContent("Current Liquid Investments") {
-                        Text(MoneyFormatter.format(currentLiquidInvestmentsEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.subheadline.bold()).foregroundStyle(.blue).monospacedDigit()
-                    }
-                    LabeledContent(lumpSumGapTodayEUR > 0 ? "Lump Sum Gap Today" : "Lump Sum Surplus Today") {
-                        Text(MoneyFormatter.format(abs(lumpSumGapTodayEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.subheadline.bold())
-                            .foregroundStyle(lumpSumGapTodayEUR > 0 ? .orange : .green)
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .foregroundStyle(glassTheme.heroPrimaryInk)
                             .monospacedDigit()
-                    }
-                } header: {
-                    Text("Today's Liquid Comparison")
-                } footer: {
-                    Text("Compares the lump sum needed today against your liquid investments from Overview (ETFs, stocks, cash/gold). Excludes Pensions and Real Estate / House value.")
-                }
 
-                Section {
-                    LabeledContent("Required Monthly Investment") {
-                        Text(MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.headline.bold()).monospacedDigit()
+                        Divider().overlay(glassTheme.heroDividerColor)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Inflated Monthly Need")
+                                    .font(.caption2)
+                                    .foregroundStyle(glassTheme.heroSecondaryInk)
+                                Text(MoneyFormatter.format(inflatedMonthlyNeed, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(AppTheme.warmAmber)
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text("Lump Sum Needed Today")
+                                    .font(.caption2)
+                                    .foregroundStyle(glassTheme.heroSecondaryInk)
+                                Text(MoneyFormatter.format(corpusNeededToday, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(Color(hex: "#059669") ?? .green)
+                                    .monospacedDigit()
+                            }
+                        }
                     }
-                    LabeledContent("Your Current Monthly Investing") {
-                        Text(MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.headline).foregroundStyle(.green).monospacedDigit()
-                    }
-                    LabeledContent(monthlyGapEUR > 0 ? "Extra Needed / Month" : "Monthly Surplus") {
-                        Text(MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                    .padding(18)
+                    .glassHero(theme: glassTheme, cornerRadius: 24)
+
+                    // 2. Today's Liquid Comparison Card
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Today's Liquid Comparison")
                             .font(.headline.bold())
-                            .foregroundStyle(monthlyGapEUR > 0 ? .orange : .green)
-                            .monospacedDigit()
-                    }
-                } header: {
-                    Text("Monthly Investment vs. Retirement Goal")
-                } footer: {
-                    Text("Dynamically calculates how much you need to invest each month until Age \(Int(retirementAge)) assuming your current liquid investments grow at \(String(format: "%.1f", preReturnPct))% p.a.")
-                }
 
-                Section("Interactive Assumptions") {
-                    SliderRow(label: "Retirement Age", value: $retirementAge, range: 43...67, step: 1, unit: "yrs")
-                    SliderRow(label: "Life Expectancy", value: $lifeExpectancy, range: 75...105, step: 1, unit: "yrs")
-                    SliderRow(label: "Today's Monthly Need", value: $monthlyNeedTodayEUR, range: 1500...10000, step: 100, unit: "€")
-                    SliderRow(label: "Pre-Retirement Return", value: $preReturnPct, range: 3...10, step: 0.5, unit: "%")
-                    SliderRow(label: "Post-Retirement Return", value: $postReturnPct, range: 2...8, step: 0.5, unit: "%")
-                    SliderRow(label: "Inflation Rate", value: $inflationPct, range: 1...6, step: 0.25, unit: "%")
+                        metricRow(
+                            title: "Equivalent Lump Sum Today",
+                            value: MoneyFormatter.format(corpusNeededToday, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: .primary
+                        )
+                        metricRow(
+                            title: "Current Liquid Investments",
+                            value: MoneyFormatter.format(currentLiquidInvestmentsEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: AppTheme.slateBlue
+                        )
+                        metricRow(
+                            title: lumpSumGapTodayEUR > 0 ? "Lump Sum Gap Today" : "Lump Sum Surplus Today",
+                            value: MoneyFormatter.format(abs(lumpSumGapTodayEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: lumpSumGapTodayEUR > 0 ? AppTheme.warmAmber : .green
+                        )
+
+                        Text("Compares lump sum needed today against liquid investments from Overview (ETFs, stocks, cash/gold). Excludes Pensions and Real Estate / House value.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .glassPanel(theme: glassTheme, cornerRadius: 22)
+
+                    // 3. Monthly Investment vs. Retirement Goal Card
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Monthly Investment vs. Retirement Goal")
+                            .font(.headline.bold())
+
+                        metricRow(
+                            title: "Required Monthly Investment",
+                            value: MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: .primary
+                        )
+                        metricRow(
+                            title: "Your Current Monthly Investing",
+                            value: MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: .green
+                        )
+                        metricRow(
+                            title: monthlyGapEUR > 0 ? "Extra Needed / Month" : "Monthly Surplus",
+                            value: MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: monthlyGapEUR > 0 ? AppTheme.warmAmber : .green
+                        )
+                        Text("Includes strictly the sum of Monthly Investments (excludes House Credit principal).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .glassPanel(theme: glassTheme, cornerRadius: 22)
+
+                    // 4. Interactive Assumptions Card
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Interactive Assumptions")
+                            .font(.headline.bold())
+
+                        // Fixed read-only Current Age from active profile
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Current Age (from Profile)")
+                                    .font(.subheadline.weight(.medium))
+                                if activeProfile?.birthYear == nil {
+                                    Text("Set Birth Year in Profile to personalize")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Text("\(fixedCurrentAge) yrs")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(glassTheme.mainColor)
+                                .monospacedDigit()
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(glassTheme.accentBadgeBg, in: Capsule())
+                        }
+
+                        SliderRow(
+                            label: "Retirement Age",
+                            value: $retirementAge,
+                            range: Double(fixedCurrentAge)...maxRetirementAge,
+                            step: 1,
+                            unit: "yrs"
+                        )
+                        SliderRow(label: "Life Expectancy", value: $lifeExpectancy, range: 75...105, step: 1, unit: "yrs")
+                        SliderRow(label: "Today's Monthly Need", value: $monthlyNeedTodayEUR, range: 1500...10000, step: 100, unit: "€")
+                        SliderRow(label: "Pre-Retirement Return", value: $preReturnPct, range: 3...10, step: 0.5, unit: "%")
+                        SliderRow(label: "Post-Retirement Return", value: $postReturnPct, range: 2...8, step: 0.5, unit: "%")
+                        SliderRow(label: "Inflation Rate", value: $inflationPct, range: 1...6, step: 0.25, unit: "%")
+                    }
+                    .padding(16)
+                    .glassPanel(theme: glassTheme, cornerRadius: 22)
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 28)
             }
+            .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
             .navigationTitle("Retirement Plan")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { CurrencyToggleButton(currencyRaw: $currencyRaw) }
+                ToolbarItem(placement: .topBarLeading) {
+                    ProfileToolbarButton(activeProfileID: $activeProfileID)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    CurrencyToggleButton(currencyRaw: $currencyRaw)
+                }
             }
+            .onAppear {
+                loadFromActiveProfile()
+            }
+            .onChange(of: activeProfileID) { _, _ in
+                loadFromActiveProfile()
+            }
+            .onChange(of: activeProfile?.birthYear) { _, _ in
+                if retirementAge < Double(fixedCurrentAge) {
+                    retirementAge = Double(fixedCurrentAge)
+                }
+                persistToActiveProfile()
+            }
+            .onChange(of: activeProfile?.officialRetirementAge) { _, _ in
+                if retirementAge > maxRetirementAge {
+                    retirementAge = maxRetirementAge
+                }
+                persistToActiveProfile()
+            }
+            .onChange(of: retirementAge) { _, _ in persistToActiveProfile() }
+            .onChange(of: lifeExpectancy) { _, _ in persistToActiveProfile() }
+            .onChange(of: monthlyNeedTodayEUR) { _, _ in persistToActiveProfile() }
+            .onChange(of: preReturnPct) { _, _ in persistToActiveProfile() }
+            .onChange(of: postReturnPct) { _, _ in persistToActiveProfile() }
+            .onChange(of: inflationPct) { _, _ in persistToActiveProfile() }
         }
+    }
+
+    private func metricRow(title: String, value: String, color: Color) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.subheadline.bold())
+                .foregroundStyle(color)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 4)
     }
 }
 
 struct SliderRow: View {
+    @Environment(\.colorScheme) private var colorScheme
     let label: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
     let unit: String
 
+    private var sliderTheme: GlassThemeEngine {
+        let spec = GlassTabSpec.spec(forTab: 4)
+        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(label)
+                    .font(.subheadline.weight(.medium))
                 Spacer()
                 Text(step < 1 ? String(format: "%.2f %@", value, unit) : String(format: "%.0f %@", value, unit))
                     .font(.subheadline.bold())
+                    .foregroundStyle(AppTheme.slateBlue)
                     .monospacedDigit()
             }
             Slider(value: $value, in: range, step: step)
+                .tint(sliderTheme.mainColor)
         }
     }
 }

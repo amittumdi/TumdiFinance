@@ -4,17 +4,42 @@ import Charts
 
 struct OverviewView: View {
     @Environment(\.modelContext) private var context
-    @Query(sort: \IncomeItem.title) private var incomes: [IncomeItem]
-    @Query(sort: \CategoryDefinition.sortOrder) private var categories: [CategoryDefinition]
-    @Query(sort: \ExpenseItem.title) private var expenses: [ExpenseItem]
-    @Query(sort: \LoanItem.principalEUR, order: .reverse) private var loans: [LoanItem]
-    @Query(sort: \WealthPillar.currentValueEUR, order: .reverse) private var pillars: [WealthPillar]
+    @Environment(\.isSwipingLeft) private var isSwipingLeft
+    @Environment(\.colorScheme) private var colorScheme
+    private var glassTheme: GlassThemeEngine {
+        let spec = GlassTabSpec.spec(forTab: 0)
+        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
+    }
+
+    @Query(sort: \UserProfile.name) private var profiles: [UserProfile]
+    @Query(sort: \IncomeItem.title) private var allIncomes: [IncomeItem]
+    @Query(sort: \CategoryDefinition.sortOrder) private var allCategories: [CategoryDefinition]
+    @Query(sort: \ExpenseItem.title) private var allExpenses: [ExpenseItem]
+    @Query(sort: \LoanItem.principalEUR, order: .reverse) private var allLoans: [LoanItem]
+    @Query(sort: \WealthPillar.currentValueEUR, order: .reverse) private var allPillars: [WealthPillar]
 
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
+    @Binding var activeProfileID: String
 
     @State private var showAddPillar = false
     @State private var editingPillar: WealthPillar?
+
+
+    private var currentProfileId: UUID {
+        LaunchDummySeedData.resolveActiveProfile(profiles: profiles, activeProfileID: activeProfileID)?.id ?? LaunchDummySeedData.unownedID
+    }
+    private var incomes: [IncomeItem] { allIncomes.filter { $0.profileId == currentProfileId } }
+    private var categories: [CategoryDefinition] { allCategories.filter { $0.profileId == currentProfileId } }
+    private var expenses: [ExpenseItem] { allExpenses.filter { $0.profileId == currentProfileId } }
+    private var loans: [LoanItem] { allLoans.filter { $0.profileId == currentProfileId } }
+    private var pillars: [WealthPillar] { allPillars.filter { $0.profileId == currentProfileId } }
+    private var sampleItemCount: Int {
+        incomes.filter { $0.isSampleData }.count +
+        expenses.filter { $0.isSampleData }.count +
+        loans.filter { $0.isSampleData }.count +
+        pillars.filter { $0.isSampleData }.count
+    }
 
     private var currency: AppCurrency {
         AppCurrency(rawValue: currencyRaw) ?? .eur
@@ -108,7 +133,7 @@ struct OverviewView: View {
     private var cashflowChartData: [CashflowComparisonPoint] {
         [
             CashflowComparisonPoint(label: "Monthly Inflow", amountEUR: totalIncomeEUR, color: .green),
-            CashflowComparisonPoint(label: "Monthly Outflow", amountEUR: totalOutflowEUR, color: totalOutflowEUR > totalIncomeEUR ? .red : .indigo)
+            CashflowComparisonPoint(label: "Monthly Outflow", amountEUR: totalOutflowEUR, color: totalOutflowEUR > totalIncomeEUR ? .red : AppTheme.slateBlue)
         ]
     }
 
@@ -116,6 +141,8 @@ struct OverviewView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
+                    SampleDataWarningBanner(sampleCount: sampleItemCount)
+
                     // 1. Modern Net Worth & Gross Wealth Hero Card
                     heroWealthCard
 
@@ -132,19 +159,14 @@ struct OverviewView: View {
                 .padding(.vertical, 12)
             }
             .background(
-                LinearGradient(
-                    colors: [
-                        Color(.systemGroupedBackground),
-                        Color.indigo.opacity(0.05),
-                        Color(.systemGroupedBackground)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+                glassTheme.ambientGlassGradient
+                    .ignoresSafeArea()
             )
             .navigationTitle("Overview")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    ProfileToolbarButton(activeProfileID: $activeProfileID)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     CurrencyToggleButton(currencyRaw: $currencyRaw)
                 }
@@ -166,6 +188,8 @@ struct OverviewView: View {
                 ) { name, category, currentEUR, projectedEUR in
                     context.insert(
                         WealthPillar(
+                            profileId: currentProfileId,
+                            isSampleData: false,
                             name: name,
                             category: category,
                             currentValueEUR: currentEUR,
@@ -186,6 +210,7 @@ struct OverviewView: View {
                     pillar.category = category
                     pillar.currentValueEUR = currentEUR
                     pillar.projected2030EUR = projectedEUR
+                    pillar.isSampleData = false
                     try? context.save()
                 }
             }
@@ -195,17 +220,23 @@ struct OverviewView: View {
     // MARK: - Subviews
 
     private var heroWealthCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("TOTAL GROSS WEALTH")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.8)
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(AppTheme.warmAmber)
+                            .frame(width: 7, height: 7)
+                        Text("TOTAL GROSS WEALTH")
+                            .font(.caption2.weight(.bold))
+                            .tracking(1.0)
+                            .foregroundStyle(glassTheme.heroSecondaryInk)
+                    }
                     Text(MoneyFormatter.format(totalGrossWealthEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .foregroundStyle(glassTheme.heroPrimaryInk)
                         .monospacedDigit()
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(0.72)
                         .lineLimit(1)
                 }
                 Spacer()
@@ -213,52 +244,40 @@ struct OverviewView: View {
                     Text("NET WORTH")
                         .font(.caption2.weight(.bold))
                         .tracking(0.8)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(glassTheme.heroSecondaryInk)
                     Text(MoneyFormatter.format(netWorthEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                         .font(.headline.bold())
-                        .foregroundStyle(netWorthEUR >= 0 ? .green : .red)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(glassTheme.accentBadgeBg, in: Capsule())
+                        .foregroundStyle(glassTheme.accentBadgeInk)
                         .monospacedDigit()
                 }
             }
 
             HStack(spacing: 10) {
-                StatPill(
+                HeroMetricChip(
                     icon: "arrow.down.right.circle.fill",
                     label: "Total Debt",
                     value: MoneyFormatter.format(totalDebtEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                    tint: .orange
+                    accent: AppTheme.warmAmber
                 )
-                StatPill(
+                HeroMetricChip(
                     icon: "chart.line.uptrend.xyaxis.circle.fill",
                     label: "Invested / mo",
                     value: MoneyFormatter.format(investmentTotalEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                    tint: .green
+                    accent: Color(hex: "#34D399") ?? .green
                 )
-                StatPill(
+                HeroMetricChip(
                     icon: "sparkles",
                     label: "Savings Rate",
                     value: String(format: "%.1f%%", savingsRatePct),
-                    tint: .indigo
+                    accent: AppTheme.slateBlue
                 )
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [.indigo.opacity(0.35), .green.opacity(0.25), .clear],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.2
-                        )
-                )
-        )
-        .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 6)
+        .padding(20)
+        .glassHero(theme: glassTheme, cornerRadius: 26)
     }
 
     private var monthlyCashflowComparisonCard: some View {
@@ -334,8 +353,8 @@ struct OverviewView: View {
             }
         }
         .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.05), radius: 10, x: 0, y: 4)
+        .glassPanel(theme: glassTheme, cornerRadius: 24)
+        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
 
     private var wealthAllocationCard: some View {
@@ -356,8 +375,8 @@ struct OverviewView: View {
                         .font(.caption.bold())
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color.indigo.opacity(0.14), in: Capsule())
-                        .foregroundStyle(.indigo)
+                        .background(AppTheme.slateBlue.opacity(0.16), in: Capsule())
+                        .foregroundStyle(AppTheme.slateBlue)
                 }
             }
 
@@ -393,45 +412,54 @@ struct OverviewView: View {
                 // Editable Wealth Positions List
                 VStack(spacing: 10) {
                     ForEach(pillars) { pillar in
-                        Button {
-                            editingPillar = pillar
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(pillar.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Text(pillar.category)
+                        SwipeToDeleteContainer(
+                            entryTitle: pillar.name,
+                            cornerRadius: 12
+                        ) {
+                            context.delete(pillar); try? context.save()
+                        } content: {
+                            Button {
+                                if !isSwipingLeft {
+                                    editingPillar = pillar
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(pillar.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Text(pillar.category)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(MoneyFormatter.format(pillar.currentValueEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                            .font(.subheadline.bold())
+                                            .foregroundStyle(.primary)
+                                            .monospacedDigit()
+                                        if pillar.projected2030EUR > 0 {
+                                            Text("2030 Est: \(MoneyFormatter.format(pillar.projected2030EUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .monospacedDigit()
+                                        }
+                                    }
+                                    Image(systemName: "pencil")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(MoneyFormatter.format(pillar.currentValueEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                                        .font(.subheadline.bold())
-                                        .foregroundStyle(.primary)
-                                        .monospacedDigit()
-                                    if pillar.projected2030EUR > 0 {
-                                        Text("2030 Est: \(MoneyFormatter.format(pillar.projected2030EUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .monospacedDigit()
-                                    }
+                                .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Edit Position") {
+                                    editingPillar = pillar
                                 }
-                                Image(systemName: "pencil")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 4)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Edit Position") {
-                                editingPillar = pillar
-                            }
-                            Button("Delete Position", role: .destructive) {
-                                context.delete(pillar)
-                                try? context.save()
+                                Button("Delete Position", role: .destructive) {
+                                    context.delete(pillar)
+                                    try? context.save()
+                                }
                             }
                         }
                     }
@@ -439,10 +467,9 @@ struct OverviewView: View {
             }
         }
         .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.05), radius: 10, x: 0, y: 4)
+        .glassPanel(theme: glassTheme, cornerRadius: 24)
+        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
-
     private var monthlyOutflowMixCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Monthly Outflow Mix")
@@ -491,37 +518,45 @@ struct OverviewView: View {
             }
         }
         .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.05), radius: 10, x: 0, y: 4)
+        .glassPanel(theme: glassTheme, cornerRadius: 24)
+        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
 }
 
-private struct StatPill: View {
+
+private struct HeroMetricChip: View {
+    @Environment(\.colorScheme) private var colorScheme
     let icon: String
     let label: String
     let value: String
-    let tint: Color
+    let accent: Color
+
+    private var chipTheme: GlassThemeEngine {
+        let spec = GlassTabSpec.spec(forTab: 0)
+        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.caption2)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(accent)
                 Text(label)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(chipTheme.heroSecondaryInk)
                     .lineLimit(1)
             }
             Text(value)
                 .font(.caption.bold())
+                .foregroundStyle(chipTheme.heroPrimaryInk)
                 .monospacedDigit()
                 .minimumScaleFactor(0.8)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassInset(theme: chipTheme, cornerRadius: 14)
     }
 }
 

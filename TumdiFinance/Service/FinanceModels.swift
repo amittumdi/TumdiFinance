@@ -12,15 +12,25 @@ enum AppCurrency: String, CaseIterable, Identifiable {
 }
 
 struct MoneyFormatter {
+    private static var cache: [String: NumberFormatter] = [:]
+
     static func format(_ eurAmount: Double, currency: AppCurrency, eurToInr: Double = 98.50, decimals: Int = 2) -> String {
         let value = currency == .eur ? eurAmount : eurAmount * eurToInr
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = currency.rawValue
-        formatter.currencySymbol = currency.symbol
-        formatter.maximumFractionDigits = decimals
-        formatter.minimumFractionDigits = decimals
-        formatter.locale = Locale(identifier: currency == .eur ? "de_DE" : "en_IN")
+        let key = "\(currency.rawValue)_\(decimals)"
+        let formatter: NumberFormatter
+        if let existing = cache[key] {
+            formatter = existing
+        } else {
+            let f = NumberFormatter()
+            f.numberStyle = .currency
+            f.currencyCode = currency.rawValue
+            f.currencySymbol = currency.symbol
+            f.maximumFractionDigits = decimals
+            f.minimumFractionDigits = decimals
+            f.locale = Locale(identifier: currency == .eur ? "de_DE" : "en_IN")
+            cache[key] = f
+            formatter = f
+        }
         return formatter.string(from: NSNumber(value: value)) ?? "\(currency.symbol)\(String(format: "%.\(decimals)f", value))"
     }
 }
@@ -37,11 +47,11 @@ enum ExpenseFrequency: String, CaseIterable, Identifiable, Codable {
 
     var shortBadge: String {
         switch self {
-        case .monthly: return "1:1 / mo"
-        case .quarterly: return "÷3 / mo"
-        case .halfYearly: return "÷6 / mo"
-        case .yearly: return "÷12 / mo"
-        case .oneTime: return "One-Time"
+        case .monthly: return "M"
+        case .quarterly: return "Q"
+        case .halfYearly: return "HY"
+        case .yearly: return "Y"
+        case .oneTime: return "OT"
         }
     }
 
@@ -75,7 +85,7 @@ enum SymbolCatalog {
         "folder.fill", "creditcard.fill", "cart.fill", "house.fill", "bolt.fill",
         "car.fill", "airplane", "shield.checkered", "repeat.circle.fill",
         "chart.line.uptrend.xyaxis", "sparkles", "gift.fill", "heart.fill",
-        "dumbbell.fill", "gamecontroller.fill", "book.fill", "bag.fill", "wrench.and.screwdriver.fill"
+        "dumbbell.fill", "gamecontroller.fill", "book.fill", "bag.fill", "wrench.and.screwdriver.fill", "music.note", "play.tv.fill", "phone.fill", "wifi", "drop.fill", "flame.fill", "shippingbox.fill"
     ]
 
     static let colorHexes: [String] = [
@@ -149,6 +159,8 @@ enum CreditPurpose: String, CaseIterable, Identifiable {
 @Model
 final class CategoryDefinition {
     @Attribute(.unique) var id: UUID
+    var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    var isSampleData: Bool = false
     var name: String
     var symbolName: String
     var colorHex: String
@@ -157,6 +169,8 @@ final class CategoryDefinition {
 
     init(
         id: UUID = UUID(),
+        profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
+        isSampleData: Bool = false,
         name: String,
         symbolName: String,
         colorHex: String = "#2563EB",
@@ -164,6 +178,8 @@ final class CategoryDefinition {
         sortOrder: Int = 0
     ) {
         self.id = id
+        self.profileId = profileId
+        self.isSampleData = isSampleData
         self.name = name
         self.symbolName = symbolName
         self.colorHex = colorHex
@@ -179,12 +195,23 @@ final class CategoryDefinition {
 @Model
 final class IncomeItem {
     @Attribute(.unique) var id: UUID
+    var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    var isSampleData: Bool = false
     var title: String
     var sourceGroup: String // "Salary", "Govt. Subsidies / Kindergeld", "Other Inflow"
     var monthlyAmountEUR: Double
 
-    init(id: UUID = UUID(), title: String, sourceGroup: String = "Salary", monthlyAmountEUR: Double) {
+    init(
+        id: UUID = UUID(),
+        profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
+        isSampleData: Bool = false,
+        title: String,
+        sourceGroup: String = "Salary",
+        monthlyAmountEUR: Double
+    ) {
         self.id = id
+        self.profileId = profileId
+        self.isSampleData = isSampleData
         self.title = title
         self.sourceGroup = sourceGroup
         self.monthlyAmountEUR = monthlyAmountEUR
@@ -194,6 +221,8 @@ final class IncomeItem {
 @Model
 final class ExpenseItem {
     @Attribute(.unique) var id: UUID
+    var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    var isSampleData: Bool = false
     var title: String
     var categoryId: UUID
     var categoryNameSnapshot: String
@@ -205,6 +234,8 @@ final class ExpenseItem {
 
     init(
         id: UUID = UUID(),
+        profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
+        isSampleData: Bool = false,
         title: String,
         categoryId: UUID,
         categoryNameSnapshot: String,
@@ -214,6 +245,8 @@ final class ExpenseItem {
         note: String = ""
     ) {
         self.id = id
+        self.profileId = profileId
+        self.isSampleData = isSampleData
         self.title = title
         self.categoryId = categoryId
         self.categoryNameSnapshot = categoryNameSnapshot
@@ -252,6 +285,8 @@ struct AmortizationRow: Identifiable {
 @Model
 final class LoanItem {
     @Attribute(.unique) var id: UUID
+    var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    var isSampleData: Bool = false
     var name: String
     var instituteName: String
     var purposeRaw: String // CreditPurpose.rawValue
@@ -267,6 +302,8 @@ final class LoanItem {
 
     init(
         id: UUID = UUID(),
+        profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
+        isSampleData: Bool = false,
         name: String,
         instituteName: String = "Sparkasse",
         purposeRaw: String = CreditPurpose.standardCredit.rawValue,
@@ -281,6 +318,8 @@ final class LoanItem {
         postFixedRefinanceRate: Double = 0.035
     ) {
         self.id = id
+        self.profileId = profileId
+        self.isSampleData = isSampleData
         self.name = name
         self.instituteName = instituteName
         self.purposeRaw = purposeRaw
@@ -341,34 +380,53 @@ final class LoanItem {
         isFullyAmortizing ? "Fully Amortizing (Volltilger)" : "Fixed Rate • \(fixedInterestYears) yrs"
     }
 
-    var amortizationSchedule: [AmortizationRow] {
-        var rows: [AmortizationRow] = []
-        var balance = principalEUR
-        let monthlyRate = annualInterestRate / 12.0
-        let totalMonths = isFullyAmortizing ? max(durationMonths, 1) : max(fixedInterestYears * 12, 1)
+    private static var scheduleCache: [String: [AmortizationRow]] = [:]
 
-        for m in 1...totalMonths {
-            guard balance > 0.01 else { break }
-            let interest = balance * monthlyRate
-            var principalPaid = min(balance, max(monthlyEMI_EUR - interest, 0))
-            if annualSondertilgungEUR > 0 && m % 12 == 0 {
-                let extra = min(max(0, balance - principalPaid), annualSondertilgungEUR)
-                principalPaid += extra
-            }
-            balance = max(0, balance - principalPaid)
-            let date = Calendar.current.date(byAdding: .month, value: m, to: startDate) ?? startDate
-            rows.append(
-                AmortizationRow(
-                    monthIndex: m,
-                    date: date,
-                    payment: principalPaid + interest,
-                    interest: interest,
-                    tilgung: principalPaid,
-                    remainingBalance: balance
-                )
-            )
+    private var scheduleCacheKey: String {
+        "\(principalEUR)|\(annualInterestRate)|\(monthlyEMI_EUR)|\(startDate.timeIntervalSinceReferenceDate)|\(durationMonths)|\(isFullyAmortizing)|\(fixedInterestYears)|\(annualSondertilgungEUR)|\(postFixedRefinanceRate)"
+    }
+
+    private func buildAmortizationSchedule() -> [AmortizationRow] {
+    var rows: [AmortizationRow] = []
+    var balance = principalEUR
+    let monthlyRate = annualInterestRate / 12.0
+    let totalMonths = isFullyAmortizing ? max(durationMonths, 1) : max(fixedInterestYears * 12, 1)
+
+    for m in 1...totalMonths {
+        guard balance > 0.01 else { break }
+        let interest = balance * monthlyRate
+        var principalPaid = min(balance, max(monthlyEMI_EUR - interest, 0))
+        if annualSondertilgungEUR > 0 && m % 12 == 0 {
+            let extra = min(max(0, balance - principalPaid), annualSondertilgungEUR)
+            principalPaid += extra
         }
-        return rows
+        balance = max(0, balance - principalPaid)
+        let date = Calendar.current.date(byAdding: .month, value: m, to: startDate) ?? startDate
+        rows.append(
+            AmortizationRow(
+                monthIndex: m,
+                date: date,
+                payment: principalPaid + interest,
+                interest: interest,
+                tilgung: principalPaid,
+                remainingBalance: balance
+            )
+        )
+    }
+    return rows
+    }
+
+    var amortizationSchedule: [AmortizationRow] {
+        let key = scheduleCacheKey
+        if let cached = Self.scheduleCache[key] {
+            return cached
+        }
+        let computed = buildAmortizationSchedule()
+        if Self.scheduleCache.count > 128 {
+            Self.scheduleCache.removeAll(keepingCapacity: true)
+        }
+        Self.scheduleCache[key] = computed
+        return computed
     }
 
     /// Remaining debt at the end of the fixed-rate period (Restschuld)
@@ -393,8 +451,56 @@ final class LoanItem {
 }
 
 @Model
+final class UserProfile {
+    var id: UUID = UUID()
+    var name: String
+    var birthYear: Int?
+    var officialRetirementAge: Int = 67
+
+    // Persisted Retirement Plan calculation inputs (survive app restarts)
+    var retirementAge: Double = 55
+    var lifeExpectancy: Double = 99
+    var monthlyNeedTodayEUR: Double = 2500
+    var preReturnPct: Double = 6.0
+    var postReturnPct: Double = 5.0
+    var inflationPct: Double = 3.0
+
+    init(
+        id: UUID = UUID(),
+        name: String = "",
+        birthYear: Int? = nil,
+        officialRetirementAge: Int = 67,
+        retirementAge: Double = 55,
+        lifeExpectancy: Double = 99,
+        monthlyNeedTodayEUR: Double = 2500,
+        preReturnPct: Double = 6.0,
+        postReturnPct: Double = 5.0,
+        inflationPct: Double = 3.0
+    ) {
+        self.id = id
+        self.name = name
+        self.birthYear = birthYear
+        self.officialRetirementAge = officialRetirementAge
+        self.retirementAge = retirementAge
+        self.lifeExpectancy = lifeExpectancy
+        self.monthlyNeedTodayEUR = monthlyNeedTodayEUR
+        self.preReturnPct = preReturnPct
+        self.postReturnPct = postReturnPct
+        self.inflationPct = inflationPct
+    }
+
+    var currentAge: Int? {
+        guard let y = birthYear else { return nil }
+        let year = Calendar.current.component(.year, from: .now)
+        return max(0, min(120, year - y))
+    }
+}
+
+@Model
 final class WealthPillar {
     @Attribute(.unique) var id: UUID
+    var profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    var isSampleData: Bool = false
     var name: String
     var category: String
     var taxBucket: String = "Taxable" // "Taxable", "Tax-Advantaged / Locked", "Real Estate / Equity"
@@ -403,6 +509,8 @@ final class WealthPillar {
 
     init(
         id: UUID = UUID(),
+        profileId: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
+        isSampleData: Bool = false,
         name: String,
         category: String,
         taxBucket: String = "Taxable",
@@ -410,6 +518,8 @@ final class WealthPillar {
         projected2030EUR: Double
     ) {
         self.id = id
+        self.profileId = profileId
+        self.isSampleData = isSampleData
         self.name = name
         self.category = category
         self.taxBucket = taxBucket
@@ -420,140 +530,209 @@ final class WealthPillar {
 
 // MARK: - Launch Seed Data (Dummy Values Only — No Personal Data)
 enum LaunchDummySeedData {
+    static let unownedID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+
+    static func resolveActiveProfile(profiles: [UserProfile], activeProfileID: String) -> UserProfile? {
+        if let uuid = UUID(uuidString: activeProfileID),
+           let match = profiles.first(where: { $0.id == uuid }) {
+            return match
+        }
+        return profiles.first
+    }
+
     static func populateIfNeeded(context: ModelContext) {
-        let existingCategories = (try? context.fetchCount(FetchDescriptor<CategoryDefinition>())) ?? 0
-        if existingCategories == 0 {
-            let catInvestments = CategoryDefinition(
-                name: "Monthly Investments",
-                symbolName: "chart.line.uptrend.xyaxis",
-                colorHex: "#16A34A",
-                isInvestmentCategory: true,
-                sortOrder: 0
-            )
-            let catHouse = CategoryDefinition(
-                name: "House Expenses / Interest Cost",
-                symbolName: "house.fill",
-                colorHex: "#2563EB",
-                sortOrder: 1
-            )
-            let catCar = CategoryDefinition(
-                name: "Car Expenses",
-                symbolName: "car.fill",
-                colorHex: "#9333EA",
-                sortOrder: 2
-            )
-            let catSubscriptions = CategoryDefinition(
-                name: "Monthly Subscriptions",
-                symbolName: "repeat.circle.fill",
-                colorHex: "#0891B2",
-                sortOrder: 3
-            )
-            let catInsurance = CategoryDefinition(
-                name: "Insurances",
-                symbolName: "shield.checkered",
-                colorHex: "#4F46E5",
-                sortOrder: 4
-            )
-            let catHolidays = CategoryDefinition(
-                name: "Holidays",
-                symbolName: "airplane",
-                colorHex: "#E11D48",
-                sortOrder: 5
-            )
-            let catOther = CategoryDefinition(
-                name: "Other Expenses",
-                symbolName: "cart.fill",
-                colorHex: "#EA580C",
-                sortOrder: 6
-            )
-
-            for c in [catInvestments, catHouse, catCar, catSubscriptions, catInsurance, catHolidays, catOther] {
-                context.insert(c)
-            }
-
-            // Dummy Monthly Inflows
-            context.insert(IncomeItem(title: "Primary Salary (Sample)", sourceGroup: "Salary", monthlyAmountEUR: 4200.00))
-            context.insert(IncomeItem(title: "Partner Salary (Sample)", sourceGroup: "Salary", monthlyAmountEUR: 3600.00))
-            context.insert(IncomeItem(title: "Govt. Subsidies / Kindergeld (Sample)", sourceGroup: "Govt. Subsidies / Kindergeld", monthlyAmountEUR: 259.00))
-
-            // Dummy Monthly Outflows
-            let dummyExpenses: [(String, CategoryDefinition, Double, ExpenseFrequency, String)] = [
-                ("iShares Core MSCI World UCITS ETF (Sample)", catInvestments, 1000.00, .monthly, "ETF"),
-                ("Vanguard FTSE All-World UCITS ETF (Sample)", catInvestments, 500.00, .monthly, "ETF"),
-                ("Xetra-Gold ETC (Sample)", catInvestments, 250.00, .monthly, "Gold ETC"),
-                ("Utility Bills — Electricity, Heating & Water (Sample)", catHouse, 240.00, .monthly, "Utilities"),
-                ("Fuel, Insurance & Maintenance (Sample)", catCar, 220.00, .monthly, "Auto"),
-                ("Streaming, Cloud & Software Subscriptions (Sample)", catSubscriptions, 65.00, .monthly, "Subscriptions"),
-                ("Health, Liability & Household Insurances (Sample)", catInsurance, 190.00, .monthly, "Insurance"),
-                ("Holiday & Travel Savings (Sample)", catHolidays, 300.00, .monthly, "Travel"),
-                ("Groceries & Everyday Other Expenses (Sample)", catOther, 680.00, .monthly, "General")
-            ]
-
-            for (title, cat, amt, freq, note) in dummyExpenses {
-                context.insert(
-                    ExpenseItem(
-                        title: title,
-                        categoryId: cat.id,
-                        categoryNameSnapshot: cat.name,
-                        monthlyAmountEUR: amt,
-                        isRecurring: freq != .oneTime,
-                        frequencyRaw: freq.rawValue,
-                        note: note
-                    )
-                )
-            }
+        var existingProfiles = (try? context.fetch(FetchDescriptor<UserProfile>())) ?? []
+        let primaryProfile: UserProfile
+        if let first = existingProfiles.first {
+            primaryProfile = first
         } else {
-            if let existingCats = try? context.fetch(FetchDescriptor<CategoryDefinition>()) {
-                for cat in existingCats where cat.name == "Monthly ETF & Gold Investments" || cat.name == "Monthly ETF & Gold Inv." {
-                    cat.name = "Monthly Investments"
-                }
+            let created = UserProfile(name: "Amit", birthYear: 1985, officialRetirementAge: 67)
+            context.insert(created)
+            existingProfiles = [created]
+            primaryProfile = created
+        }
+
+        if let allCats = try? context.fetch(FetchDescriptor<CategoryDefinition>()) {
+            for c in allCats where c.profileId == unownedID { c.profileId = primaryProfile.id }
+            for cat in allCats where cat.name == "Monthly ETF & Gold Investments" || cat.name == "Monthly ETF & Gold Inv." {
+                cat.name = "Monthly Investments"
             }
         }
-
-        let existingLoans = (try? context.fetchCount(FetchDescriptor<LoanItem>())) ?? 0
-        if existingLoans == 0 {
-            let carStart = Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 1)) ?? .now
-            context.insert(
-                LoanItem(
-                    name: "Sample Car Loan",
-                    instituteName: "VW Bank / Audi Bank",
-                    purposeRaw: CreditPurpose.standardCredit.rawValue,
-                    principalEUR: 35000.00,
-                    annualInterestRate: 0.04892,
-                    monthlyEMI_EUR: 441.30,
-                    startDate: carStart,
-                    durationMonths: 96,
-                    isFullyAmortizing: true,
-                    fixedInterestYears: 8
-                )
-            )
-
-            let homeStart = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1)) ?? .now
-            context.insert(
-                LoanItem(
-                    name: "Sample Home Mortgage",
-                    instituteName: "ING-DiBa",
-                    purposeRaw: CreditPurpose.houseCredit.rawValue,
-                    principalEUR: 420000.00,
-                    annualInterestRate: 0.035,
-                    monthlyEMI_EUR: 1890.00,
-                    startDate: homeStart,
-                    durationMonths: 240,
-                    isFullyAmortizing: false,
-                    fixedInterestYears: 15
-                )
-            )
+        if let allIncomes = try? context.fetch(FetchDescriptor<IncomeItem>()) {
+            for i in allIncomes where i.profileId == unownedID { i.profileId = primaryProfile.id }
+        }
+        if let allExpenses = try? context.fetch(FetchDescriptor<ExpenseItem>()) {
+            for e in allExpenses where e.profileId == unownedID { e.profileId = primaryProfile.id }
+        }
+        if let allLoans = try? context.fetch(FetchDescriptor<LoanItem>()) {
+            for l in allLoans where l.profileId == unownedID { l.profileId = primaryProfile.id }
+        }
+        if let allPillars = try? context.fetch(FetchDescriptor<WealthPillar>()) {
+            for p in allPillars where p.profileId == unownedID { p.profileId = primaryProfile.id }
         }
 
-        let existingPillars = (try? context.fetchCount(FetchDescriptor<WealthPillar>())) ?? 0
-        if existingPillars == 0 {
-            context.insert(WealthPillar(name: "Real Estate (Sample)", category: "Real Estate", currentValueEUR: 500000.00, projected2030EUR: 560000.00))
-            context.insert(WealthPillar(name: "Global ETFs & Gold ETCs (Sample)", category: "ETFs", currentValueEUR: 180000.00, projected2030EUR: 250000.00))
-            context.insert(WealthPillar(name: "Pension & Retirement Plan (Sample)", category: "Pension", currentValueEUR: 95000.00, projected2030EUR: 140000.00))
-            context.insert(WealthPillar(name: "Cash & Reserves (Sample)", category: "Cash", currentValueEUR: 45000.00, projected2030EUR: 50000.00))
+        for profile in existingProfiles {
+            ensureSampleDataIfEmpty(for: profile.id, context: context)
         }
 
         try? context.save()
+    }
+
+    static func ensureSampleDataIfEmpty(for profileId: UUID, context: ModelContext) {
+        let cats = ((try? context.fetch(FetchDescriptor<CategoryDefinition>())) ?? []).filter { $0.profileId == profileId }
+        let incomes = ((try? context.fetch(FetchDescriptor<IncomeItem>())) ?? []).filter { $0.profileId == profileId }
+        let expenses = ((try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []).filter { $0.profileId == profileId }
+        let loans = ((try? context.fetch(FetchDescriptor<LoanItem>())) ?? []).filter { $0.profileId == profileId }
+        let pillars = ((try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []).filter { $0.profileId == profileId }
+
+        if cats.isEmpty && incomes.isEmpty && expenses.isEmpty && loans.isEmpty && pillars.isEmpty {
+            seedSamplePlan(for: profileId, context: context)
+        }
+    }
+
+    static func seedSamplePlan(for profileId: UUID, context: ModelContext) {
+        let catInvestments = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "Monthly Investments",
+            symbolName: "chart.line.uptrend.xyaxis",
+            colorHex: "#16A34A",
+            isInvestmentCategory: true,
+            sortOrder: 0
+        )
+        let catHouse = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "House Expenses / Interest Cost",
+            symbolName: "house.fill",
+            colorHex: "#2563EB",
+            sortOrder: 1
+        )
+        let catCar = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "Car Expenses",
+            symbolName: "car.fill",
+            colorHex: "#9333EA",
+            sortOrder: 2
+        )
+        let catSubscriptions = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "Monthly Subscriptions",
+            symbolName: "repeat.circle.fill",
+            colorHex: "#0891B2",
+            sortOrder: 3
+        )
+        let catInsurance = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "Insurances",
+            symbolName: "shield.checkered",
+            colorHex: "#4F46E5",
+            sortOrder: 4
+        )
+        let catHolidays = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "Holidays",
+            symbolName: "airplane",
+            colorHex: "#E11D48",
+            sortOrder: 5
+        )
+        let catOther = CategoryDefinition(
+            profileId: profileId,
+            isSampleData: true,
+            name: "Other Expenses",
+            symbolName: "cart.fill",
+            colorHex: "#EA580C",
+            sortOrder: 6
+        )
+
+        for c in [catInvestments, catHouse, catCar, catSubscriptions, catInsurance, catHolidays, catOther] {
+            context.insert(c)
+        }
+
+        context.insert(IncomeItem(profileId: profileId, isSampleData: true, title: "Primary Salary [SAMPLE]", sourceGroup: "Salary", monthlyAmountEUR: 4200.00))
+        context.insert(IncomeItem(profileId: profileId, isSampleData: true, title: "Partner Salary [SAMPLE]", sourceGroup: "Salary", monthlyAmountEUR: 3600.00))
+        context.insert(IncomeItem(profileId: profileId, isSampleData: true, title: "Govt. Subsidies / Kindergeld [SAMPLE]", sourceGroup: "Govt. Subsidies / Kindergeld", monthlyAmountEUR: 259.00))
+
+        let dummyExpenses: [(String, CategoryDefinition, Double, ExpenseFrequency, String)] = [
+            ("iShares Core MSCI World UCITS ETF [SAMPLE]", catInvestments, 1000.00, .monthly, "ETF"),
+            ("Vanguard FTSE All-World UCITS ETF [SAMPLE]", catInvestments, 500.00, .monthly, "ETF"),
+            ("Xetra-Gold ETC [SAMPLE]", catInvestments, 250.00, .monthly, "Gold ETC"),
+            ("Utility Bills — Electricity, Heating & Water [SAMPLE]", catHouse, 240.00, .monthly, "Utilities"),
+            ("Fuel, Insurance & Maintenance [SAMPLE]", catCar, 220.00, .monthly, "Auto"),
+            ("Streaming, Cloud & Software Subscriptions [SAMPLE]", catSubscriptions, 65.00, .monthly, "Subscriptions"),
+            ("Health, Liability & Household Insurances [SAMPLE]", catInsurance, 190.00, .monthly, "Insurance"),
+            ("Holiday & Travel Savings [SAMPLE]", catHolidays, 300.00, .monthly, "Travel"),
+            ("Groceries & Everyday Other Expenses [SAMPLE]", catOther, 680.00, .monthly, "General")
+        ]
+
+        for (title, cat, amt, freq, note) in dummyExpenses {
+            context.insert(
+                ExpenseItem(
+                    profileId: profileId,
+                    isSampleData: true,
+                    title: title,
+                    categoryId: cat.id,
+                    categoryNameSnapshot: cat.name,
+                    monthlyAmountEUR: amt,
+                    isRecurring: freq != .oneTime,
+                    frequencyRaw: freq.rawValue,
+                    note: note
+                )
+            )
+        }
+
+        let carStart = Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 1)) ?? .now
+        context.insert(
+            LoanItem(
+                profileId: profileId,
+                isSampleData: true,
+                name: "Sample Car Loan [SAMPLE]",
+                instituteName: "VW Bank / Audi Bank",
+                purposeRaw: CreditPurpose.standardCredit.rawValue,
+                principalEUR: 35000.00,
+                annualInterestRate: 0.04892,
+                monthlyEMI_EUR: 441.30,
+                startDate: carStart,
+                durationMonths: 96,
+                isFullyAmortizing: true,
+                fixedInterestYears: 8
+            )
+        )
+
+        let homeStart = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1)) ?? .now
+        context.insert(
+            LoanItem(
+                profileId: profileId,
+                isSampleData: true,
+                name: "Sample Home Mortgage [SAMPLE]",
+                instituteName: "ING-DiBa",
+                purposeRaw: CreditPurpose.houseCredit.rawValue,
+                principalEUR: 420000.00,
+                annualInterestRate: 0.035,
+                monthlyEMI_EUR: 1890.00,
+                startDate: homeStart,
+                durationMonths: 240,
+                isFullyAmortizing: false,
+                fixedInterestYears: 15
+            )
+        )
+
+        context.insert(WealthPillar(profileId: profileId, isSampleData: true, name: "Real Estate [SAMPLE]", category: "Real Estate", currentValueEUR: 500000.00, projected2030EUR: 560000.00))
+        context.insert(WealthPillar(profileId: profileId, isSampleData: true, name: "Global ETFs & Gold ETCs [SAMPLE]", category: "ETFs", currentValueEUR: 180000.00, projected2030EUR: 250000.00))
+        context.insert(WealthPillar(profileId: profileId, isSampleData: true, name: "Pension & Retirement Plan [SAMPLE]", category: "Pension", currentValueEUR: 95000.00, projected2030EUR: 140000.00))
+        context.insert(WealthPillar(profileId: profileId, isSampleData: true, name: "Cash & Reserves [SAMPLE]", category: "Cash", currentValueEUR: 45000.00, projected2030EUR: 50000.00))
+    }
+
+    static func deleteAllData(for profileId: UUID, context: ModelContext) {
+        ((try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
+        ((try? context.fetch(FetchDescriptor<IncomeItem>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
+        ((try? context.fetch(FetchDescriptor<CategoryDefinition>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
+        ((try? context.fetch(FetchDescriptor<LoanItem>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
+        ((try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
     }
 }
 
@@ -573,6 +752,143 @@ extension Color {
             return nil
         }
         self.init(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
+    }
+}
+
+
+// MARK: - Modern Fintech Theme Palette (Slate-Blue & Warm-Amber)
+enum AppTheme {
+    static let slateBlue = Color(hex: "#6C9ADA") ?? .blue
+    static let warmAmber = Color(hex: "#E19E44") ?? .orange
+    static let espresso = Color(hex: "#1E1B1A") ?? .primary
+    static let bronze = Color(hex: "#946B4E") ?? .brown
+    static let iceGray = Color(hex: "#D7DCE3") ?? Color(.systemGroupedBackground)
+    static let mistBlue = Color(hex: "#B9C4D2") ?? Color(.secondarySystemFill)
+    static let coolMuted = Color(hex: "#969BA1") ?? .secondary
+}
+
+// MARK: - Merchant & Provider Logo Badge Catalog
+struct MerchantBadgeStyle {
+    let label: String       // Short monogram or nil to use SF Symbol
+    let systemImage: String
+    let backgroundHex: String
+    let foregroundHex: String
+}
+
+enum MerchantLogoCatalog {
+    static func resolve(title: String, note: String = "", fallbackSymbol: String = "circle.grid.2x2.fill", fallbackHex: String = "#6C9ADA") -> MerchantBadgeStyle {
+        let key = (title + " " + note).lowercased()
+
+        // Streaming & Digital Subscriptions
+        if key.contains("spotify") {
+            return .init(label: "S", systemImage: "music.note", backgroundHex: "#1DB954", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("netflix") {
+            return .init(label: "N", systemImage: "play.tv.fill", backgroundHex: "#E50914", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("prime") || key.contains("amazon prime") {
+            return .init(label: "P", systemImage: "play.rectangle.fill", backgroundHex: "#00A8E1", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("amazon") {
+            return .init(label: "a", systemImage: "shippingbox.fill", backgroundHex: "#232F3E", foregroundHex: "#FF9900")
+        }
+        if key.contains("disney") {
+            return .init(label: "D+", systemImage: "sparkles.tv.fill", backgroundHex: "#113CCF", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("youtube") {
+            return .init(label: "", systemImage: "play.rectangle.fill", backgroundHex: "#FF0000", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("icloud") || key.contains("apple") {
+            return .init(label: "", systemImage: "apple.logo", backgroundHex: "#1E1B1A", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("openai") || key.contains("chatgpt") || key.contains("gemini") || key.contains("cloud") || key.contains("software") {
+            return .init(label: "", systemImage: "cloud.fill", backgroundHex: "#6C9ADA", foregroundHex: "#FFFFFF")
+        }
+
+        // Telecom, Telephone & Internet
+        if key.contains("telekom") || key.contains("o2") || key.contains("vodafone") || key.contains("1&1") || key.contains("telephone") || key.contains("telefon") || key.contains("mobile") || key.contains("handy") || key.contains("phone") || key.contains("sim") {
+            return .init(label: "", systemImage: "phone.fill", backgroundHex: "#6C9ADA", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("internet") || key.contains("wifi") || key.contains("wi-fi") || key.contains("dsl") || key.contains("fiber") || key.contains("fritz") {
+            return .init(label: "", systemImage: "wifi", backgroundHex: "#4A78B8", foregroundHex: "#FFFFFF")
+        }
+
+        // Utilities: Electricity, Heating, Gas, Water
+        if key.contains("electric") || key.contains("strom") || key.contains("enbw") || key.contains("vattenfall") || key.contains("e.on") || key.contains("eon") || key.contains("lichtblick") || key.contains("power") {
+            return .init(label: "", systemImage: "bolt.fill", backgroundHex: "#E19E44", foregroundHex: "#1E1B1A")
+        }
+        if key.contains("water") || key.contains("wasser") {
+            return .init(label: "", systemImage: "drop.fill", backgroundHex: "#5B9BD5", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("gas") || key.contains("heat") || key.contains("heiz") {
+            return .init(label: "", systemImage: "flame.fill", backgroundHex: "#D97742", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("utility") || key.contains("utilities") || key.contains("nebenkosten") {
+            return .init(label: "", systemImage: "house.and.flag.fill", backgroundHex: "#946B4E", foregroundHex: "#FFFFFF")
+        }
+
+        // Investments & Gold
+        if key.contains("gold") || key.contains("xetra") || key.contains("euw") || key.contains("etc") {
+            return .init(label: "Au", systemImage: "circle.fill", backgroundHex: "#E19E44", foregroundHex: "#1E1B1A")
+        }
+        if key.contains("etf") || key.contains("ishares") || key.contains("vanguard") || key.contains("msci") || key.contains("nasdaq") || key.contains("s&p") {
+            return .init(label: "", systemImage: "chart.line.uptrend.xyaxis", backgroundHex: "#1E1B1A", foregroundHex: "#6C9ADA")
+        }
+
+        // Auto & Transport
+        if key.contains("fuel") || key.contains("petrol") || key.contains("diesel") || key.contains("tank") || key.contains("ev") || key.contains("charge") {
+            return .init(label: "", systemImage: "fuelpump.fill", backgroundHex: "#946B4E", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("car") || key.contains("auto") || key.contains("vw") || key.contains("kfz") {
+            return .init(label: "", systemImage: "car.fill", backgroundHex: "#1E1B1A", foregroundHex: "#FFFFFF")
+        }
+
+        // Insurance, Travel & Everyday
+        if key.contains("insurance") || key.contains("versicherung") || key.contains("allianz") || key.contains("huk") || key.contains("health") || key.contains("haftpflicht") {
+            return .init(label: "", systemImage: "shield.checkered", backgroundHex: "#4A78B8", foregroundHex: "#FFFFFF")
+        }
+        if key.contains("holiday") || key.contains("travel") || key.contains("flight") || key.contains("hotel") || key.contains("urlaub") {
+            return .init(label: "", systemImage: "airplane", backgroundHex: "#E19E44", foregroundHex: "#1E1B1A")
+        }
+        if key.contains("grocery") || key.contains("groceries") || key.contains("rewe") || key.contains("edeka") || key.contains("lidl") || key.contains("aldi") || key.contains("dm") {
+            return .init(label: "", systemImage: "cart.fill", backgroundHex: "#946B4E", foregroundHex: "#FFFFFF")
+        }
+
+        return .init(label: "", systemImage: fallbackSymbol, backgroundHex: fallbackHex, foregroundHex: "#FFFFFF")
+    }
+}
+
+struct MerchantLogoBadge: View {
+    let title: String
+    var note: String = ""
+    var fallbackSymbol: String = "circle.grid.2x2.fill"
+    var fallbackHex: String = "#6C9ADA"
+    var size: CGFloat = 34
+
+    var body: some View {
+        let style = MerchantLogoCatalog.resolve(
+            title: title,
+            note: note,
+            fallbackSymbol: fallbackSymbol,
+            fallbackHex: fallbackHex
+        )
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                .fill((Color(hex: style.backgroundHex) ?? AppTheme.slateBlue).gradient)
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                .stroke(.white.opacity(0.28), lineWidth: 1)
+            if !style.label.isEmpty {
+                Text(style.label)
+                    .font(.system(size: size * 0.44, weight: .black, design: .rounded))
+                    .foregroundStyle(Color(hex: style.foregroundHex) ?? .white)
+            } else {
+                Image(systemName: style.systemImage)
+                    .font(.system(size: size * 0.45, weight: .bold))
+                    .foregroundStyle(Color(hex: style.foregroundHex) ?? .white)
+            }
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.08), radius: 3, x: 0, y: 1.5)
     }
 }
 
@@ -597,7 +913,7 @@ struct CurrencyToggleButton: View {
                 .padding(.vertical, 5)
         }
         .buttonStyle(.borderedProminent)
-        .tint(Color.accentColor.opacity(0.16))
+        .tint(AppTheme.slateBlue.opacity(0.18))
         .accessibilityLabel("Currency: \(currency.rawValue). Tap to switch currency")
     }
 }
@@ -701,22 +1017,804 @@ enum LocalBackupManager {
         (try? context.fetch(FetchDescriptor<WealthPillar>()))?.forEach { context.delete($0) }
 
         for c in dto.categories {
-            context.insert(CategoryDefinition(id: c.id, name: c.name, symbolName: c.symbolName, colorHex: c.colorHex, isInvestmentCategory: c.isInvestmentCategory, sortOrder: c.sortOrder))
+            context.insert(CategoryDefinition(id: c.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, name: c.name, symbolName: c.symbolName, colorHex: c.colorHex, isInvestmentCategory: c.isInvestmentCategory, sortOrder: c.sortOrder))
         }
         for i in dto.incomes {
-            context.insert(IncomeItem(id: i.id, title: i.title, sourceGroup: i.sourceGroup, monthlyAmountEUR: i.monthlyAmountEUR))
+            context.insert(IncomeItem(id: i.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, title: i.title, sourceGroup: i.sourceGroup, monthlyAmountEUR: i.monthlyAmountEUR))
         }
         for e in dto.expenses {
             let resolvedFreq = e.frequencyRaw ?? (e.isRecurring ? ExpenseFrequency.monthly.rawValue : ExpenseFrequency.oneTime.rawValue)
             context.insert(ExpenseItem(id: e.id, title: e.title, categoryId: e.categoryId, categoryNameSnapshot: e.categoryNameSnapshot, monthlyAmountEUR: e.monthlyAmountEUR, isRecurring: e.isRecurring, frequencyRaw: resolvedFreq, note: e.note))
         }
         for l in dto.loans {
-            context.insert(LoanItem(id: l.id, name: l.name, instituteName: l.instituteName, purposeRaw: l.purposeRaw, principalEUR: l.principalEUR, annualInterestRate: l.annualInterestRate, monthlyEMI_EUR: l.monthlyEMI_EUR, startDate: l.startDate, durationMonths: l.durationMonths, isFullyAmortizing: l.isFullyAmortizing, fixedInterestYears: l.fixedInterestYears, annualSondertilgungEUR: l.annualSondertilgungEUR, postFixedRefinanceRate: l.postFixedRefinanceRate))
+            context.insert(LoanItem(id: l.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, name: l.name, instituteName: l.instituteName, purposeRaw: l.purposeRaw, principalEUR: l.principalEUR, annualInterestRate: l.annualInterestRate, monthlyEMI_EUR: l.monthlyEMI_EUR, startDate: l.startDate, durationMonths: l.durationMonths, isFullyAmortizing: l.isFullyAmortizing, fixedInterestYears: l.fixedInterestYears, annualSondertilgungEUR: l.annualSondertilgungEUR, postFixedRefinanceRate: l.postFixedRefinanceRate))
         }
         for p in dto.pillars {
-            context.insert(WealthPillar(id: p.id, name: p.name, category: p.category, taxBucket: p.taxBucket, currentValueEUR: p.currentValueEUR, projected2030EUR: p.projected2030EUR))
+            context.insert(WealthPillar(id: p.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, name: p.name, category: p.category, taxBucket: p.taxBucket, currentValueEUR: p.currentValueEUR, projected2030EUR: p.projected2030EUR))
         }
         try? context.save()
         return true
+    }
+}
+
+
+// MARK: - Distinct Per-Tab Visual Themes
+struct TabVisualTheme {
+    let tabName: String
+    let accentHex: String
+    let subTileBgHex: String
+    let subTileBorderHex: String
+    let summaryGradStartHex: String
+    let summaryGradEndHex: String
+    let screenBgGradStartHex: String
+    let screenBgGradEndHex: String
+
+    var accent: Color { Color(hex: accentHex) ?? .blue }
+    var subTileBg: Color { Color(hex: subTileBgHex) ?? Color(.secondarySystemGroupedBackground) }
+    var subTileBorder: Color { Color(hex: subTileBorderHex) ?? accent.opacity(0.28) }
+    var summaryGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(hex: summaryGradStartHex) ?? Color(.darkGray),
+                Color(hex: summaryGradEndHex) ?? .black
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+    var screenBackgroundGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(hex: screenBgGradStartHex) ?? Color(.systemGroupedBackground),
+                Color(hex: screenBgGradEndHex) ?? Color(.systemGroupedBackground)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    // 1. Overview: Warm Amber & Espresso-Slate Vault Theme
+    static let overview = TabVisualTheme(
+        tabName: "Overview",
+        accentHex: "#E19E44",
+        subTileBgHex: "#231E1B",
+        subTileBorderHex: "#E19E44",
+        summaryGradStartHex: "#14110F",
+        summaryGradEndHex: "#3B2814",
+        screenBgGradStartHex: "#12100E",
+        screenBgGradEndHex: "#1B1612"
+    )
+
+    // 2. Monthly: Emerald & Deep Forest Cashflow Theme
+    static let monthly = TabVisualTheme(
+        tabName: "Monthly",
+        accentHex: "#10B981",
+        subTileBgHex: "#13221C",
+        subTileBorderHex: "#10B981",
+        summaryGradStartHex: "#081712",
+        summaryGradEndHex: "#11382B",
+        screenBgGradStartHex: "#0B1410",
+        screenBgGradEndHex: "#101E18"
+    )
+
+    // 3. Credits: Royal Indigo & Sapphire Debt Theme
+    static let credits = TabVisualTheme(
+        tabName: "Credits",
+        accentHex: "#6366F1",
+        subTileBgHex: "#171A2B",
+        subTileBorderHex: "#6366F1",
+        summaryGradStartHex: "#0E1022",
+        summaryGradEndHex: "#1E244D",
+        screenBgGradStartHex: "#0D0F1C",
+        screenBgGradEndHex: "#13172B"
+    )
+
+    // 4. Indices: Cyan & Midnight Teal Market Theme
+    static let indices = TabVisualTheme(
+        tabName: "Indices",
+        accentHex: "#06B6D4",
+        subTileBgHex: "#112228",
+        subTileBorderHex: "#06B6D4",
+        summaryGradStartHex: "#08171C",
+        summaryGradEndHex: "#103947",
+        screenBgGradStartHex: "#0A1317",
+        screenBgGradEndHex: "#0E1D23"
+    )
+
+    // 5. Retire: Rose-Gold & Plum Horizon Theme
+    static let retire = TabVisualTheme(
+        tabName: "Retire",
+        accentHex: "#F43F5E",
+        subTileBgHex: "#26151C",
+        subTileBorderHex: "#F43F5E",
+        summaryGradStartHex: "#1B0C12",
+        summaryGradEndHex: "#421728",
+        screenBgGradStartHex: "#140B0F",
+        screenBgGradEndHex: "#1F1017"
+    )
+}
+
+// MARK: - Two-Color Theme + Auto-Adapted WCAG Font Contrast
+struct AdaptiveThemePalette {
+    let mainHex: String
+    let gradientBgHex: String
+    let colorScheme: ColorScheme
+
+    var mainColor: Color { Color(hex: mainHex) ?? .blue }
+    var gradientColor: Color { Color(hex: gradientBgHex) ?? .blue }
+
+    var cardBackground: Color {
+        colorScheme == .dark ? (Color(hex: "#141821") ?? .black) : (Color(hex: "#FFFFFF") ?? .white)
+    }
+
+    var subTileBackground: Color {
+        colorScheme == .dark ? (Color(hex: "#1E2430") ?? .secondary) : (Color(hex: "#F1F5F9") ?? .secondary)
+    }
+
+    var primaryInk: Color {
+        Self.bestInk(forHex: colorScheme == .dark ? "#141821" : "#FFFFFF")
+    }
+
+    var secondaryInk: Color {
+        colorScheme == .dark ? (Color(hex: "#CBD5E1") ?? .secondary) : (Color(hex: "#475569") ?? .secondary)
+    }
+
+    var accentInk: Color {
+        Self.bestInk(forHex: mainHex)
+    }
+
+    var screenGradient: LinearGradient {
+        let base = colorScheme == .dark ? (Color(hex: "#0B0E14") ?? .black) : (Color(hex: "#F8FAFC") ?? .white)
+        return LinearGradient(
+            colors: [
+                base,
+                gradientColor.opacity(colorScheme == .dark ? 0.24 : 0.18),
+                mainColor.opacity(colorScheme == .dark ? 0.14 : 0.08)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    static func bestInk(forHex hex: String) -> Color {
+        let bgLum = relativeLuminance(hex: hex)
+        let darkLum = relativeLuminance(hex: "#0F172A")
+        let lightLum = relativeLuminance(hex: "#FFFFFF")
+        let contrastDark = (max(bgLum, darkLum) + 0.05) / (min(bgLum, darkLum) + 0.05)
+        let contrastLight = (max(bgLum, lightLum) + 0.05) / (min(bgLum, lightLum) + 0.05)
+        return contrastDark >= contrastLight ? (Color(hex: "#0F172A") ?? .black) : (Color(hex: "#FFFFFF") ?? .white)
+    }
+
+    private static func relativeLuminance(hex: String) -> Double {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&int)
+        let r = Double((int >> 16) & 0xFF) / 255.0
+        let g = Double((int >> 8) & 0xFF) / 255.0
+        let b = Double(int & 0xFF) / 255.0
+        func channel(_ c: Double) -> Double {
+            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+    }
+}
+
+// MARK: - High-Contrast Layered Glass Theme & Adaptive Ink Engine (v31)
+struct GlassTabSpec {
+    let index: Int
+    let title: String
+    let mainHex: String
+    let gradientBgHex: String
+
+    static let all: [GlassTabSpec] = [
+        .init(index: 0, title: "Overview", mainHex: "#1D4ED8", gradientBgHex: "#93C5FD"),
+        .init(index: 1, title: "Monthly",  mainHex: "#0F766E", gradientBgHex: "#5EEAD4"),
+        .init(index: 2, title: "Credits",  mainHex: "#4338CA", gradientBgHex: "#A5B4FC"),
+        .init(index: 3, title: "Indices",  mainHex: "#0369A1", gradientBgHex: "#7DD3FC"),
+        .init(index: 4, title: "Retire",   mainHex: "#B45309", gradientBgHex: "#FCD34D")
+    ]
+
+    static func spec(forTab index: Int) -> GlassTabSpec {
+        all.first(where: { $0.index == index }) ?? all[0]
+    }
+}
+
+struct GlassThemeEngine {
+    let mainHex: String
+    let gradientBgHex: String
+    let colorScheme: ColorScheme
+
+    var mainColor: Color { Color(hex: mainHex) ?? (Color(hex: "#1D4ED8") ?? .blue) }
+    var gradientColor: Color { Color(hex: gradientBgHex) ?? (Color(hex: "#93C5FD") ?? .blue) }
+
+    var isDark: Bool { colorScheme == .dark }
+
+    // Card & Hero surfaces: crisp frosted glass that lifts off the ambient screen background
+    var glassFill: Color {
+        isDark ? mainColor.opacity(0.14) : Color.white.opacity(0.84)
+    }
+
+    var heroGlassFill: Color {
+        isDark ? mainColor.opacity(0.24) : Color.white.opacity(0.88)
+    }
+
+    var insetGlassFill: Color {
+        isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.76)
+    }
+
+    // High-contrast readable ink on hero & glass cards in BOTH Bright Mode and Dark Mode
+    var heroPrimaryInk: Color {
+        isDark ? Color.white : (Color(hex: "#0F172A") ?? .black)
+    }
+
+    var heroSecondaryInk: Color {
+        isDark ? Color.white.opacity(0.78) : (Color(hex: "#334155") ?? .secondary)
+    }
+
+    var heroMutedInk: Color {
+        isDark ? Color.white.opacity(0.64) : (Color(hex: "#475569") ?? .secondary)
+    }
+
+    var heroDividerColor: Color {
+        isDark ? Color.white.opacity(0.16) : (Color(hex: "#0F172A") ?? .black).opacity(0.12)
+    }
+
+    var accentBadgeBg: Color {
+        isDark ? mainColor.opacity(0.26) : mainColor.opacity(0.14)
+    }
+
+    var accentBadgeInk: Color {
+        isDark ? gradientColor : mainColor
+    }
+
+    var glassBorder: LinearGradient {
+        LinearGradient(
+            colors: [
+                isDark ? Color.white.opacity(0.45) : Color.white,
+                mainColor.opacity(isDark ? 0.50 : 0.42),
+                gradientColor.opacity(isDark ? 0.28 : 0.55)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var insetBorder: LinearGradient {
+        LinearGradient(
+            colors: [
+                isDark ? Color.white.opacity(0.24) : Color.white.opacity(0.95),
+                mainColor.opacity(isDark ? 0.28 : 0.24)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var primaryInk: Color {
+        Self.bestInk(forHex: isDark ? "#0D1322" : "#F8FAFC")
+    }
+
+    var secondaryInk: Color {
+        isDark ? (Color(hex: "#CBD5E1") ?? .secondary) : (Color(hex: "#475569") ?? .secondary)
+    }
+
+    var accentInk: Color {
+        Self.bestInk(forHex: mainHex)
+    }
+
+    var ambientGlassGradient: LinearGradient {
+        let topBase = isDark ? (Color(hex: "#070B14") ?? .black) : (Color(hex: "#E8EFF8") ?? .white)
+        let midGlow = gradientColor.opacity(isDark ? 0.24 : 0.48)
+        let accentWash = mainColor.opacity(isDark ? 0.20 : 0.16)
+        let bottomBase = isDark ? (Color(hex: "#0B1120") ?? .black) : (Color(hex: "#DCE6F3") ?? .white)
+        return LinearGradient(
+            colors: [topBase, midGlow, accentWash, bottomBase],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var heroGlassGradient: LinearGradient {
+        if isDark {
+            return LinearGradient(
+                colors: [
+                    mainColor.opacity(0.38),
+                    gradientColor.opacity(0.20),
+                    (Color(hex: "#0F172A") ?? .black).opacity(0.72)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(0.92),
+                    gradientColor.opacity(0.28),
+                    mainColor.opacity(0.11)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    static func bestInk(forHex hex: String) -> Color {
+        let bgLum = relativeLuminance(hex: hex)
+        let darkLum = relativeLuminance(hex: "#0F172A")
+        let lightLum = relativeLuminance(hex: "#FFFFFF")
+        let contrastDark = (max(bgLum, darkLum) + 0.05) / (min(bgLum, darkLum) + 0.05)
+        let contrastLight = (max(bgLum, lightLum) + 0.05) / (min(bgLum, lightLum) + 0.05)
+        return contrastDark >= contrastLight ? (Color(hex: "#0F172A") ?? .black) : (Color(hex: "#FFFFFF") ?? .white)
+    }
+
+    private static func relativeLuminance(hex: String) -> Double {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&int)
+        let r = Double((int >> 16) & 0xFF) / 255.0
+        let g = Double((int >> 8) & 0xFF) / 255.0
+        let b = Double(int & 0xFF) / 255.0
+        func channel(_ c: Double) -> Double {
+            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+    }
+}
+
+struct GlassPanelModifier: ViewModifier {
+    let theme: GlassThemeEngine
+    var cornerRadius: CGFloat = 22
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                LinearGradient(
+                    colors: theme.isDark
+                        ? [Color(hex: "#161F33")?.opacity(0.92) ?? .black, theme.mainColor.opacity(0.14)]
+                        : [Color.white.opacity(0.94), Color(hex: "#F1F5F9")?.opacity(0.90) ?? .white],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(theme.glassBorder, lineWidth: 1.2)
+            )
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.28 : 0.08), radius: 10, x: 0, y: 5)
+    }
+}
+
+struct GlassHeroModifier: ViewModifier {
+    let theme: GlassThemeEngine
+    var cornerRadius: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                theme.heroGlassGradient,
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(theme.glassBorder, lineWidth: 1.35)
+            )
+            .shadow(color: theme.mainColor.opacity(theme.isDark ? 0.28 : 0.12), radius: 12, x: 0, y: 6)
+    }
+}
+
+struct GlassInsetModifier: ViewModifier {
+    let theme: GlassThemeEngine
+    var cornerRadius: CGFloat = 14
+
+    func body(content: Content) -> some View {
+        content
+            .background(theme.insetGlassFill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(theme.insetBorder, lineWidth: 0.9)
+            )
+    }
+}
+
+extension View {
+    func glassPanel(theme: GlassThemeEngine, cornerRadius: CGFloat = 22) -> some View {
+        modifier(GlassPanelModifier(theme: theme, cornerRadius: cornerRadius))
+    }
+
+    func glassHero(theme: GlassThemeEngine, cornerRadius: CGFloat = 24) -> some View {
+        modifier(GlassHeroModifier(theme: theme, cornerRadius: cornerRadius))
+    }
+
+    func glassInset(theme: GlassThemeEngine, cornerRadius: CGFloat = 14) -> some View {
+        modifier(GlassInsetModifier(theme: theme, cornerRadius: cornerRadius))
+    }
+}
+
+// MARK: - Shared Multi-Profile Switcher & Manager (All Tabs)
+struct ProfileToolbarButton: View {
+    @Query(sort: \UserProfile.name) private var profiles: [UserProfile]
+    @Binding var activeProfileID: String
+    @State private var showManager = false
+
+    private var activeProfile: UserProfile? {
+        if let uuid = UUID(uuidString: activeProfileID),
+           let match = profiles.first(where: { $0.id == uuid }) {
+            return match
+        }
+        return profiles.first
+    }
+
+    var body: some View {
+        Button {
+            showManager = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "person.circle.fill")
+                Text(activeProfile?.name.isEmpty == false ? (activeProfile?.name ?? "Profile") : "Profile")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+        }
+        .sheet(isPresented: $showManager) {
+            ProfileManagerSheet(activeProfileID: $activeProfileID)
+        }
+    }
+}
+
+struct ProfileManagerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Query(sort: \UserProfile.name) private var profiles: [UserProfile]
+    @Binding var activeProfileID: String
+
+    @State private var showAddForm = false
+    @State private var editingProfile: UserProfile?
+
+    private var currentActiveID: UUID? {
+        if let uuid = UUID(uuidString: activeProfileID),
+           profiles.contains(where: { $0.id == uuid }) {
+            return uuid
+        }
+        return profiles.first?.id
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if profiles.isEmpty {
+                    Section {
+                        Text("No profiles yet. Tap \"Add Profile\" below to create one.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section("Switch Active Finance Plan") {
+                        ForEach(profiles) { profile in
+                            let isActive = (profile.id == currentActiveID)
+                            HStack(spacing: 12) {
+                                Button {
+                                    activeProfileID = profile.id.uuidString
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(profile.name.isEmpty ? "Unnamed Profile" : profile.name)
+                                                .font(.body.weight(isActive ? .semibold : .regular))
+                                                .foregroundStyle(.primary)
+                                            HStack(spacing: 8) {
+                                                if let by = profile.birthYear, let age = profile.currentAge {
+                                                    Text("Born \(by.formatted(.number.grouping(.never))) • Age \(age)")
+                                                } else {
+                                                    Text("Birth year not set")
+                                                }
+                                                Text("• Official Ret: \(profile.officialRetirementAge)")
+                                            }
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    editingProfile = profile
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.secondary)
+                                        .padding(6)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .onDelete { indexSet in
+                            for idx in indexSet {
+                                let p = profiles[idx]
+                                let wasActive = (p.id.uuidString == activeProfileID)
+                                LaunchDummySeedData.deleteAllData(for: p.id, context: context)
+                                context.delete(p)
+                                if wasActive {
+                                    let remaining = profiles.filter { $0.id != p.id }
+                                    if let next = remaining.first {
+                                        LaunchDummySeedData.ensureSampleDataIfEmpty(for: next.id, context: context)
+                                        activeProfileID = next.id.uuidString
+                                    } else {
+                                        activeProfileID = ""
+                                    }
+                                }
+                            }
+                            try? context.save()
+                        }
+                    }
+                }
+
+                Section {
+                    Button {
+                        showAddForm = true
+                    } label: {
+                        Label("Add Profile", systemImage: "person.badge.plus")
+                    }
+                }
+            }
+            .navigationTitle("Profiles")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showAddForm) {
+                ProfileFormSheet(modeTitle: "New Profile", existing: nil) { name, birthYear, officialRet in
+                    let p = UserProfile(name: name, birthYear: birthYear, officialRetirementAge: officialRet)
+                    context.insert(p)
+                    LaunchDummySeedData.seedSamplePlan(for: p.id, context: context)
+                    try? context.save()
+                    activeProfileID = p.id.uuidString
+                }
+            }
+            .sheet(item: $editingProfile) { profile in
+                ProfileFormSheet(modeTitle: "Edit Profile", existing: profile) { name, birthYear, officialRet in
+                    profile.name = name
+                    profile.birthYear = birthYear
+                    profile.officialRetirementAge = officialRet
+                    if let age = profile.currentAge, profile.retirementAge < Double(age) {
+                        profile.retirementAge = Double(age)
+                    }
+                    if profile.retirementAge > Double(officialRet) {
+                        profile.retirementAge = Double(officialRet)
+                    }
+                    try? context.save()
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+struct ProfileFormSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let modeTitle: String
+    @State private var name: String
+    @State private var birthYearText: String
+    @State private var officialRetirementAgeText: String
+    let onSave: (String, Int?, Int) -> Void
+
+    private var currentYear: Int {
+        Calendar.current.component(.year, from: .now)
+    }
+
+    init(modeTitle: String, existing: UserProfile?, onSave: @escaping (String, Int?, Int) -> Void) {
+        self.modeTitle = modeTitle
+        _name = State(initialValue: existing?.name ?? "")
+        _birthYearText = State(initialValue: existing?.birthYear.map { String($0) } ?? "")
+        _officialRetirementAgeText = State(initialValue: String(existing?.officialRetirementAge ?? 67))
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Personal Profile") {
+                    TextField("Name (e.g., Alex)", text: $name)
+                    TextField("Birth Year (e.g., 1988)", text: $birthYearText)
+                        .keyboardType(.numberPad)
+                }
+                Section("Retirement Setting") {
+                    TextField("Official Retirement Age (default 67)", text: $officialRetirementAgeText)
+                        .keyboardType(.numberPad)
+                    Text("Hint: Official retirement age in Germany is currently 67 years.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(modeTitle)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let parsedBY = Int(birthYearText.trimmingCharacters(in: .whitespacesAndNewlines))
+                        let validBY: Int? = (parsedBY.flatMap { (1920...currentYear).contains($0) ? $0 : nil })
+                        let parsedRet = Int(officialRetirementAgeText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 67
+                        let validRet = max(45, min(80, parsedRet))
+                        onSave(trimmedName, validBY, validRet)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+struct SampleDataWarningBanner: View {
+    let sampleCount: Int
+    var body: some View {
+        if sampleCount > 0 {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(AppTheme.warmAmber)
+                Text("Sample / Dummy Data active (\(sampleCount) item(s)) — replace sample values with your own data.")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.primary)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(AppTheme.warmAmber.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(AppTheme.warmAmber.opacity(0.45), lineWidth: 1)
+            )
+        }
+    }
+}
+
+// MARK: - Reliable Left-Sweep-to-Delete Container with Confirmation Pop-Up
+private struct IsSwipingLeftKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+extension EnvironmentValues {
+    var isSwipingLeft: Bool {
+        get { self[IsSwipingLeftKey.self] }
+        set { self[IsSwipingLeftKey.self] = newValue }
+    }
+}
+
+struct SwipeToDeleteContainer<Content: View>: View {
+    let entryTitle: String
+    let cornerRadius: CGFloat
+    let canDelete: Bool
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var offsetX: CGFloat = 0
+    @State private var showConfirmDelete: Bool = false
+    @State private var blockTapUntil: Date = .distantPast
+
+    private let revealOffset: CGFloat = -84
+    private let autoPromptThreshold: CGFloat = -96
+    private let maxPull: CGFloat = -112
+
+    init(
+        entryTitle: String,
+        cornerRadius: CGFloat,
+        canDelete: Bool = true,
+        onDelete: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.entryTitle = entryTitle
+        self.cornerRadius = cornerRadius
+        self.canDelete = canDelete
+        self.onDelete = onDelete
+        self.content = content
+    }
+
+    private var isSwipedOpen: Bool {
+        canDelete && offsetX < -2
+    }
+
+    private var shouldSuppressTap: Bool {
+        canDelete && (isSwipedOpen || Date() < blockTapUntil)
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if isSwipedOpen {
+                Button {
+                    showConfirmDelete = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "trash.fill")
+                            .font(.subheadline.bold())
+                        Text("Delete")
+                            .font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 80)
+                    .frame(maxHeight: .infinity)
+                    .background(
+                        Color.red,
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            content()
+                .offset(x: canDelete ? offsetX : 0)
+                .allowsHitTesting(!isSwipedOpen)
+                .environment(\.isSwipingLeft, shouldSuppressTap)
+                .overlay {
+                    if isSwipedOpen {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .padding(.trailing, 82)
+                            .onTapGesture {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    offsetX = 0
+                                }
+                            }
+                    }
+                }
+                .simultaneousGesture(
+                    canDelete ? DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                        .onChanged { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard abs(dx) > abs(dy) * 1.2 else { return }
+                            blockTapUntil = Date().addingTimeInterval(0.45)
+                            if dx < -6 {
+                                offsetX = max(maxPull, dx)
+                            } else if dx > 6 && offsetX < 0 {
+                                offsetX = min(0, offsetX + dx)
+                            }
+                        }
+                        .onEnded { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            let horizontalDominant = abs(dx) > abs(dy) * 1.1
+                            blockTapUntil = Date().addingTimeInterval(0.45)
+                            if horizontalDominant && (dx <= autoPromptThreshold || offsetX <= autoPromptThreshold) {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    offsetX = 0
+                                }
+                                showConfirmDelete = true
+                            } else if horizontalDominant && (dx < -34 || offsetX < -34) {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    offsetX = revealOffset
+                                }
+                            } else {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    offsetX = 0
+                                }
+                            }
+                        } : nil
+                )
+        }
+        .alert("Are you sure you want to Delete the entry?", isPresented: $showConfirmDelete) {
+            Button("Delete", role: .destructive) {
+                offsetX = 0
+                blockTapUntil = .distantPast
+                onDelete()
+            }
+            Button("Cancel", role: .cancel) {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    offsetX = 0
+                }
+                blockTapUntil = .distantPast
+            }
+        } message: {
+            Text("Delete \"\(entryTitle)\"? This cannot be undone.")
+        }
     }
 }

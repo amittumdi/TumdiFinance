@@ -1,8 +1,15 @@
 import SwiftUI
 
 struct IndicesView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    private var glassTheme: GlassThemeEngine {
+        let spec = GlassTabSpec.spec(forTab: 3)
+        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
+    }
+
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
+    @Binding var activeProfileID: String
     @State private var showIndexPicker = false
 
     var body: some View {
@@ -36,8 +43,9 @@ struct IndicesView: View {
                             }
                         }
                     }
-                    .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .foregroundStyle(glassTheme.heroPrimaryInk)
+                    .padding(16)
+                    .glassHero(theme: glassTheme, cornerRadius: 22)
 
                     // Section Header + Manage Button
                     HStack {
@@ -103,7 +111,7 @@ struct IndicesView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                            .glassInset(theme: glassTheme, cornerRadius: 8)
 
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                                 ReturnBadge(label: "YTD", value: idx.ytdReturnPct)
@@ -116,7 +124,7 @@ struct IndicesView: View {
                             }
                         }
                         .padding(14)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .glassPanel(theme: glassTheme, cornerRadius: 18)
                     }
 
                     Text("Market data source: Yahoo Finance (chart API)")
@@ -129,12 +137,15 @@ struct IndicesView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
             .refreshable {
                 await marketService.refreshLiveQuotes()
             }
             .navigationTitle("Indices & ETCs")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    ProfileToolbarButton(activeProfileID: $activeProfileID)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         showIndexPicker = true
@@ -172,6 +183,12 @@ private extension Color {
 }
 
 struct ReturnBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var tileTheme: GlassThemeEngine {
+        let spec = GlassTabSpec.spec(forTab: 3)
+        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
+    }
     let label: String
     let value: Double?
 
@@ -190,7 +207,7 @@ struct ReturnBadge: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
-        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 6))
+        .glassInset(theme: tileTheme, cornerRadius: 6)
     }
 }
 
