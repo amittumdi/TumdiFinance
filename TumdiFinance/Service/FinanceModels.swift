@@ -89,8 +89,10 @@ enum SymbolCatalog {
     ]
 
     static let colorHexes: [String] = [
-        "#2563EB", "#16A34A", "#EA580C", "#9333EA", "#E11D48",
-        "#0D9488", "#4F46E5", "#D97706", "#0891B2", "#64748B"
+        "#2563EB", "#1D4ED8", "#0284C7", "#0891B2", "#0D9488", "#059669",
+        "#16A34A", "#65A30D", "#CA8A04", "#D97706", "#EA580C", "#DC2626",
+        "#E11D48", "#DB2777", "#C026D3", "#9333EA", "#7C3AED", "#4F46E5",
+        "#3B82F6", "#14B8A6", "#84CC16", "#F59E0B", "#F97316", "#64748B"
     ]
 }
 
@@ -753,6 +755,19 @@ extension Color {
         }
         self.init(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
     }
+
+    func toHexString() -> String? {
+        let uiColor = UIColor(self)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        guard uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        let ri = Int((max(0, min(1, r)) * 255.0).rounded())
+        let gi = Int((max(0, min(1, g)) * 255.0).rounded())
+        let bi = Int((max(0, min(1, b)) * 255.0).rounded())
+        return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
 }
 
 
@@ -1229,50 +1244,50 @@ struct GlassThemeEngine {
 
     var isDark: Bool { colorScheme == .dark }
 
-    // Card & Hero surfaces: crisp frosted glass that lifts off the ambient screen background
+    // Card & Hero surfaces: clean, high-contrast frosted glass in both Bright and Dark modes
     var glassFill: Color {
-        isDark ? mainColor.opacity(0.14) : Color.white.opacity(0.84)
+        isDark ? (Color(hex: "#121826")?.opacity(0.92) ?? Color(.secondarySystemBackground)) : Color.white.opacity(0.84)
     }
 
     var heroGlassFill: Color {
-        isDark ? mainColor.opacity(0.24) : Color.white.opacity(0.88)
+        isDark ? (Color(hex: "#151D2E")?.opacity(0.95) ?? Color(.secondarySystemBackground)) : Color.white.opacity(0.88)
     }
 
     var insetGlassFill: Color {
-        isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.76)
+        isDark ? (Color(hex: "#1B2438")?.opacity(0.90) ?? Color(.tertiarySystemBackground)) : Color.white.opacity(0.76)
     }
 
     // High-contrast readable ink on hero & glass cards in BOTH Bright Mode and Dark Mode
     var heroPrimaryInk: Color {
-        isDark ? Color.white : (Color(hex: "#0F172A") ?? .black)
+        isDark ? (Color(hex: "#F8FAFC") ?? .white) : (Color(hex: "#0F172A") ?? .black)
     }
 
     var heroSecondaryInk: Color {
-        isDark ? Color.white.opacity(0.78) : (Color(hex: "#334155") ?? .secondary)
+        isDark ? (Color(hex: "#CBD5E1") ?? .secondary) : (Color(hex: "#334155") ?? .secondary)
     }
 
     var heroMutedInk: Color {
-        isDark ? Color.white.opacity(0.64) : (Color(hex: "#475569") ?? .secondary)
+        isDark ? (Color(hex: "#94A3B8") ?? .secondary) : (Color(hex: "#475569") ?? .secondary)
     }
 
     var heroDividerColor: Color {
-        isDark ? Color.white.opacity(0.16) : (Color(hex: "#0F172A") ?? .black).opacity(0.12)
+        isDark ? Color.white.opacity(0.14) : (Color(hex: "#0F172A") ?? .black).opacity(0.12)
     }
 
     var accentBadgeBg: Color {
-        isDark ? mainColor.opacity(0.26) : mainColor.opacity(0.14)
+        isDark ? mainColor.opacity(0.24) : mainColor.opacity(0.14)
     }
 
     var accentBadgeInk: Color {
-        isDark ? gradientColor : mainColor
+        isDark ? (Color(hex: "#93C5FD") ?? mainColor).opacity(0.95) : mainColor
     }
 
     var glassBorder: LinearGradient {
         LinearGradient(
             colors: [
-                isDark ? Color.white.opacity(0.45) : Color.white,
-                mainColor.opacity(isDark ? 0.50 : 0.42),
-                gradientColor.opacity(isDark ? 0.28 : 0.55)
+                isDark ? Color.white.opacity(0.22) : Color.white,
+                mainColor.opacity(isDark ? 0.36 : 0.42),
+                isDark ? Color.white.opacity(0.10) : gradientColor.opacity(0.55)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -1282,8 +1297,8 @@ struct GlassThemeEngine {
     var insetBorder: LinearGradient {
         LinearGradient(
             colors: [
-                isDark ? Color.white.opacity(0.24) : Color.white.opacity(0.95),
-                mainColor.opacity(isDark ? 0.28 : 0.24)
+                isDark ? Color.white.opacity(0.16) : Color.white.opacity(0.95),
+                mainColor.opacity(isDark ? 0.22 : 0.24)
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
@@ -1291,7 +1306,7 @@ struct GlassThemeEngine {
     }
 
     var primaryInk: Color {
-        Self.bestInk(forHex: isDark ? "#0D1322" : "#F8FAFC")
+        Self.bestInk(forHex: isDark ? "#121826" : "#F8FAFC")
     }
 
     var secondaryInk: Color {
@@ -1303,10 +1318,10 @@ struct GlassThemeEngine {
     }
 
     var ambientGlassGradient: LinearGradient {
-        let topBase = isDark ? (Color(hex: "#070B14") ?? .black) : (Color(hex: "#E8EFF8") ?? .white)
-        let midGlow = gradientColor.opacity(isDark ? 0.24 : 0.48)
-        let accentWash = mainColor.opacity(isDark ? 0.20 : 0.16)
-        let bottomBase = isDark ? (Color(hex: "#0B1120") ?? .black) : (Color(hex: "#DCE6F3") ?? .white)
+        let topBase = isDark ? (Color(hex: "#080C14") ?? .black) : (Color(hex: "#E8EFF8") ?? .white)
+        let midGlow = isDark ? mainColor.opacity(0.16) : gradientColor.opacity(0.48)
+        let accentWash = isDark ? (Color(hex: "#0F172A") ?? .black).opacity(0.85) : mainColor.opacity(0.16)
+        let bottomBase = isDark ? (Color(hex: "#070A10") ?? .black) : (Color(hex: "#DCE6F3") ?? .white)
         return LinearGradient(
             colors: [topBase, midGlow, accentWash, bottomBase],
             startPoint: .topLeading,
@@ -1318,9 +1333,9 @@ struct GlassThemeEngine {
         if isDark {
             return LinearGradient(
                 colors: [
-                    mainColor.opacity(0.38),
-                    gradientColor.opacity(0.20),
-                    (Color(hex: "#0F172A") ?? .black).opacity(0.72)
+                    Color(hex: "#172033")?.opacity(0.96) ?? Color(.secondarySystemBackground),
+                    Color(hex: "#111827")?.opacity(0.96) ?? Color(.systemBackground),
+                    mainColor.opacity(0.18)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -1370,7 +1385,7 @@ struct GlassPanelModifier: ViewModifier {
             .background(
                 LinearGradient(
                     colors: theme.isDark
-                        ? [Color(hex: "#161F33")?.opacity(0.92) ?? .black, theme.mainColor.opacity(0.14)]
+                        ? [Color(hex: "#131A29")?.opacity(0.95) ?? Color(.secondarySystemBackground), Color(hex: "#0E1420")?.opacity(0.95) ?? Color(.systemBackground)]
                         : [Color.white.opacity(0.94), Color(hex: "#F1F5F9")?.opacity(0.90) ?? .white],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -1381,7 +1396,7 @@ struct GlassPanelModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(theme.glassBorder, lineWidth: 1.2)
             )
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.28 : 0.08), radius: 10, x: 0, y: 5)
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.36 : 0.08), radius: 10, x: 0, y: 5)
     }
 }
 
@@ -1399,7 +1414,7 @@ struct GlassHeroModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(theme.glassBorder, lineWidth: 1.35)
             )
-            .shadow(color: theme.mainColor.opacity(theme.isDark ? 0.28 : 0.12), radius: 12, x: 0, y: 6)
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.38 : 0.12), radius: 12, x: 0, y: 6)
     }
 }
 
@@ -1430,6 +1445,7 @@ extension View {
         modifier(GlassInsetModifier(theme: theme, cornerRadius: cornerRadius))
     }
 }
+
 
 // MARK: - Shared Multi-Profile Switcher & Manager (All Tabs)
 struct ProfileToolbarButton: View {

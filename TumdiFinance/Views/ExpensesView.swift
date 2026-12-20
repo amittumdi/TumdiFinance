@@ -973,18 +973,41 @@ private struct CategoryEditorSheet: View {
                 }
 
                 Section("Accent Color") {
-                    HStack(spacing: 12) {
-                        ForEach(SymbolCatalog.colorHexes, id: \.self) { hex in
-                            Circle()
-                                .fill(Color(hex: hex) ?? .blue)
-                                .frame(width: 28, height: 28)
-                                .overlay(
-                                    Circle().stroke(.primary, lineWidth: selectedHex == hex ? 2.5 : 0)
-                                )
-                                .onTapGesture { selectedHex = hex }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(SymbolCatalog.colorHexes, id: \.self) { hex in
+                                let isPicked = selectedHex.caseInsensitiveCompare(hex) == .orderedSame
+                                Button {
+                                    selectedHex = hex
+                                } label: {
+                                    Circle()
+                                        .fill(Color(hex: hex) ?? .blue)
+                                        .frame(width: 30, height: 30)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(.primary, lineWidth: isPicked ? 2.5 : 0)
+                                                .padding(-2)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.vertical, 4)
+
+                    ColorPicker(
+                        "More Colors",
+                        selection: Binding<Color>(
+                            get: { Color(hex: selectedHex) ?? .blue },
+                            set: { newColor in
+                                if let hex = newColor.toHexString() {
+                                    selectedHex = hex
+                                }
+                            }
+                        ),
+                        supportsOpacity: false
+                    )
                 }
 
                 if let onDelete {
