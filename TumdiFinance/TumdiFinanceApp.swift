@@ -29,8 +29,18 @@ struct TumdiFinanceApp: App {
         let tabAppearance = UITabBarAppearance()
         tabAppearance.configureWithOpaqueBackground()
         tabAppearance.backgroundColor = UIColor(red: 1.00, green: 0.976, blue: 0.949, alpha: 1.0) // #FFF9F2
+        let mutedColor = UIColor(red: 0.361, green: 0.337, blue: 0.314, alpha: 1.0) // #5C5650
+        let activeObsidian = UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0) // #040505
+        for itemAppearance in [tabAppearance.stackedLayoutAppearance, tabAppearance.inlineLayoutAppearance, tabAppearance.compactInlineLayoutAppearance] {
+            itemAppearance.normal.iconColor = mutedColor
+            itemAppearance.normal.titleTextAttributes = [.foregroundColor: mutedColor]
+            itemAppearance.selected.iconColor = activeObsidian
+            itemAppearance.selected.titleTextAttributes = [.foregroundColor: activeObsidian]
+        }
         UITabBar.appearance().standardAppearance = tabAppearance
         UITabBar.appearance().scrollEdgeAppearance = tabAppearance
+        UITabBar.appearance().tintColor = activeObsidian
+        UITabBar.appearance().unselectedItemTintColor = mutedColor
 
         let schema = Schema([
             CategoryDefinition.self,

@@ -107,3 +107,11 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v40 Build Fix: Removed invalid UIBarButtonItemStateAppearance.backgroundImageTintColor property in TumdiFinanceApp.swift so UIKit navigation bar button appearances compile cleanly.
 
 - v41 Profile Name Truncation: Truncates profile names longer than 4 characters to the first 4 letters + '...' in the top toolbar pill while preserving full tab titles (such as 'Overview') and keeping the full profile name in accessibility labels.
+
+- v42 Dynamic Bottom Tab Selection: Dynamically updates selected/unselected tab icon and label colors plus tab bar tint as the active tab changes across all 7 tabs.
+
+- v43 Crash-Safe Tab Tint: Removed live UIKit window-scene view hierarchy traversal from DynamicTabBarStyle and drove tab selection tint cleanly through SwiftUI .tint(...) + UITabBarAppearance.
+
+- v44 Stable Tab Tint: Configured static UITabBarAppearance at startup and drove active tab tint via SwiftUI .tint(...) in ContentView without mutating global UIKit appearance objects on every tab switch.
+
+- v45 Two-Color Tab Lens & Faster Launch: Unified active tab lens/icon styling to the MP obsidian (#040505) and warm cream (#FFF9F2/#FCEEDE) palette instead of multi-colored per-tab tints, and yielded 250ms on initial launch task so the first frame appears immediately.

@@ -7,9 +7,8 @@ struct ContentView: View {
     @StateObject private var marketService = MarketDataService()
     @State private var selectedTab: Int = 0
 
-    private var activeTabAccent: Color {
-        let spec = GlassTabSpec.spec(forTab: selectedTab)
-        return Color(hex: spec.mainHex) ?? .blue
+    private var activeTabColor: Color {
+        DynamicTabBarStyle.palette(forTab: selectedTab).selectedColor
     }
 
     var body: some View {
@@ -42,8 +41,11 @@ struct ContentView: View {
                 .tabItem { Label("On device AI", systemImage: "cpu.fill") }
                 .tag(6)
         }
-        .tint(activeTabAccent)
+        .tint(activeTabColor)
         .task {
+            // Yield briefly so the first UI frame renders immediately on launch before network sync
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
             await marketService.refreshLiveQuotes(force: true)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 900_000_000_000)

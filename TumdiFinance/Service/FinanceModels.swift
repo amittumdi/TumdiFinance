@@ -1668,3 +1668,40 @@ struct ToolbarIconPill: View {
         .accessibilityLabel(accessibilityLabel)
     }
 }
+
+// MARK: - Dynamic Bottom Tab Selection Appearance (MP Two-Color Palette)
+enum DynamicTabBarStyle {
+    struct TabPalette {
+        let index: Int
+        let selectedColor: Color
+        let unselectedColor: Color
+        let selectedUIColor: UIColor
+        let unselectedUIColor: UIColor
+        let barTintUIColor: UIColor
+    }
+
+    // Strictly two colors matching the MP palette: Obsidian (#040505) & Warm Cream (#FCEEDE / #FFF9F2)
+    private static let creamBase = Color(red: 1.00, green: 0.976, blue: 0.949) // #FFF9F2
+    private static let warmCream = Color(red: 0.988, green: 0.933, blue: 0.871) // #FCEEDE
+    private static let obsidian  = Color(red: 0.016, green: 0.020, blue: 0.020) // #040505
+    private static let mutedInk  = Color(red: 0.361, green: 0.337, blue: 0.314) // #5C5650
+
+    private static let creamBaseUI = UIColor(red: 1.00, green: 0.976, blue: 0.949, alpha: 1.0)
+    private static let warmCreamUI = UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0)
+    private static let obsidianUI  = UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0)
+    private static let mutedInkUI  = UIColor(red: 0.361, green: 0.337, blue: 0.314, alpha: 1.0)
+
+    static func palette(forTab index: Int) -> TabPalette {
+        // Selected tab lens/icon/label stays unified in Obsidian (#040505), unselected stays muted warm ink (#5C5650),
+        // alternating subtly between Soft Cream (#FFF9F2) and Warm Cream (#FCEEDE) bar surface.
+        let useWarmSurface = (index % 2 == 1)
+        return TabPalette(
+            index: index,
+            selectedColor: obsidian,
+            unselectedColor: mutedInk,
+            selectedUIColor: obsidianUI,
+            unselectedUIColor: mutedInkUI,
+            barTintUIColor: useWarmSurface ? warmCreamUI : creamBaseUI
+        )
+    }
+}
