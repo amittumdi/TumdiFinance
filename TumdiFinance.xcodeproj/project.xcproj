@@ -15,6 +15,7 @@
       "kind": "group",
       "path": "TumdiFinance",
       "children": [
+        { "path": "README.txt", "target-membership": [ "TumdiFinance/resources" ] },
         {
           "kind": "group",
           "path": "Views",

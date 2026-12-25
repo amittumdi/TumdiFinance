@@ -23,3 +23,79 @@ Uses native SwiftUI Charts (no external Swift Package dependencies required).
 - To change the Home Screen Display Name in Xcode without refactoring:
   Select Target (TumdiFinance) -> General -> Identity -> Display Name -> MP: The Money Psychology
   (This sets CFBundleDisplayName = 'MP: The Money Psychology' with zero file renames.)
+
+
+====================================================================
+REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
+====================================================================
+
+1. Functional Requirements (FR)
+- FR-01 (Multi-Profile & Currency Management): Users can create/switch
+  profiles (UserProfile) and toggle display currency between EUR and
+  INR across tabs using live EUR/INR exchange rates.
+- FR-02 (Overview & Net Worth Dashboard): Displays total gross wealth,
+  net worth, total debt, monthly inflow vs. outflow, savings ratio,
+  wealth allocation, and historical net worth snapshots persisted in
+  SwiftData.
+- FR-03 (Monthly Cashflow & Budgeting): Supports tracking monthly
+  inflows, recurring/normalized expenses (monthly, quarterly,
+  half-yearly, yearly), quick-add subscriptions, custom categories,
+  and synced credit/investment items, plus net balance/deficit
+  calculation.
+- FR-04 (Live Market Indices & FX Feed): Fetches EURINR=X and
+  selectable global indices/ETCs (up to maxSelectedIndices), computing
+  current price, 52-week high/low, YTD return, 1Y return, and
+  multi-horizon CAGRs (5Y, 10Y, 15Y, 20Y, 30Y).
+- FR-05 (Equity & Peer Analysis): Computes historical candle-based
+  price returns (YTD, 1Y, 2Y, 5Y) and peer comparisons while strictly
+  reporting N/A when unauthenticated fundamental fields are
+  unavailable.
+- FR-06 (Retirement & Stress Simulation): Calculates target retirement
+  corpus, inflated monthly need, lump-sum gap/surplus, required monthly
+  investment vs. current investing, interactive assumption sliders, and
+  a Scenario & Stress Simulator placed after Interactive Assumptions
+  with live monthly need updates as dials move.
+- FR-07 (Credits & Debt Tracking): Tracks loans/credits, remaining
+  balances, EMIs, and repayment metadata synced with cashflow and net
+  worth.
+- FR-08 (On-Device AI & CSV Export): Provides local on-device
+  financial insights/assistant capabilities and exports profile
+  financial sections (Wealth, Credit, Income, Expense,
+  NetWorthSnapshot) to CSV.
+
+2. Non-Functional Requirements (NFR)
+- NFR-01 (Performance & Responsiveness): Network quote fetches for
+  multiple indices must execute concurrently (TaskGroup) with
+  request/resource timeouts (10s / 18s) so startup and tab navigation
+  remain responsive without blocking the UI thread.
+- NFR-02 (Data Integrity & Zero Fabrication): The application must
+  never fabricate, extrapolate, or estimate missing financial
+  fundamentals; unavailable metrics must explicitly render as N/A.
+- NFR-03 (FX Freshness & Refresh Cadence): EURINR=X and live quotes
+  must bypass stale local URLCache responses, refresh on app startup
+  and foreground activation when stale, refresh automatically every
+  15 minutes (900s) while active, and support manual on-demand
+  refresh.
+- NFR-04 (Brand, Palette & Accessibility Contrast): The app display
+  name must be "MP: The Money Psychology" with single-layer card
+  geometry (no double-corner overlays), warm cream (#FCEEDE / #FFF9F2)
+  and obsidian (#040505 / #121212) palette, high-contrast header
+  controls, and unified semantic colors (#309973 darker green,
+  #B91C1C darker red) across all tabs.
+- NFR-05 (Local Storage & Privacy): All user financial records must
+  persist locally via SwiftData without CloudKit sync
+  (cloudKitDatabase: .none), and no third-party paid API keys should be
+  required for core functionality.
+- NFR-06 (Backward-Compatible Refactoring): UI, performance, and
+  cleanup improvements must preserve existing SwiftData schemas,
+  feature behavior, and internal filenames/module names
+  (TumdiFinance) unless explicitly requested.
+
+3. System & Verification Constraints
+- Platform & Toolchain: Built for iOS using SwiftUI, SwiftData, and
+  Swift 6 compiler settings in light appearance mode.
+- Verification Criteria: Clean Xcode build (Shift+Cmd+K + Cmd+B) with
+  zero compiler errors; visual verification of header button
+  contrast, Monthly card corners, Retirement slider responsiveness,
+  live EUR/INR updates, and N/A accuracy on unauthenticated
+  fundamentals.
