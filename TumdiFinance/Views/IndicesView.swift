@@ -30,17 +30,32 @@ struct IndicesView: View {
                         HStack {
                             Label("Last Refresh", systemImage: "clock.arrow.circlepath")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                             Spacer()
                             if let updated = marketService.lastUpdated {
                                 Text(updated.formatted(date: .abbreviated, time: .shortened))
                                     .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                             } else {
                                 Text("Cached / Not yet refreshed")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                             }
+                            Button {
+                                Task {
+                                    await marketService.refreshLiveQuotes(force: true)
+                                }
+                            } label: {
+                                if marketService.isLoading {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.caption.bold())
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Refresh now")
                         }
                     }
                     .foregroundStyle(glassTheme.heroPrimaryInk)
@@ -51,7 +66,7 @@ struct IndicesView: View {
                     HStack {
                         Text("Indices & ETCs (\(marketService.indices.count)/\(MarketDataService.maxSelectedIndices))")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                         Spacer()
                         Button {
                             showIndexPicker = true
@@ -79,7 +94,7 @@ struct IndicesView: View {
                                     }
                                     Text("\(idx.region) • \(idx.symbol)")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                                 }
                                 Spacer()
                                 Text(idx.currentPrice > 0 ? String(format: "%.2f", idx.currentPrice) : "--")
@@ -93,7 +108,7 @@ struct IndicesView: View {
                                         .foregroundStyle(.green)
                                     Text("52W High:")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                                     Text(idx.high52W.map { String(format: "%.2f", $0) } ?? "--")
                                         .font(.caption2.bold().monospacedDigit())
                                 }
@@ -104,7 +119,7 @@ struct IndicesView: View {
                                         .foregroundStyle(.orange)
                                     Text("52W Low:")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                                     Text(idx.low52W.map { String(format: "%.2f", $0) } ?? "--")
                                         .font(.caption2.bold().monospacedDigit())
                                 }
@@ -194,7 +209,7 @@ struct ReturnBadge: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
+            Text(label).font(.caption2).foregroundStyle(SleekBluePalette.navyMutedInk)
             if let v = value {
                 Text(String(format: "%+.1f%%", v))
                     .font(.caption2.bold())
@@ -202,7 +217,7 @@ struct ReturnBadge: View {
             } else {
                 Text("N/A")
                     .font(.caption2.bold())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
             }
         }
         .frame(maxWidth: .infinity)
@@ -235,7 +250,7 @@ private struct IndexPickerSheet: View {
                 Section {
                     Text("Select up to \(MarketDataService.maxSelectedIndices) indices and ETCs from Yahoo Finance. Selected: \(draftSelection.count)/\(MarketDataService.maxSelectedIndices).")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
 
                 Section("Famous Gold & Commodity ETCs") {
@@ -286,7 +301,7 @@ private struct IndexPickerSheet: View {
                         .foregroundStyle(limitReached ? .secondary : .primary)
                     Text("\(item.region) • \(item.symbol)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
                 Spacer()
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")

@@ -237,7 +237,7 @@ struct RetirementView: View {
 
                         Text("Compares lump sum needed today against liquid investments from Overview (ETFs, stocks, cash/gold). Excludes Pensions and Real Estate / House value.")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                     .padding(16)
                     .glassPanel(theme: glassTheme, cornerRadius: 22)
@@ -264,12 +264,10 @@ struct RetirementView: View {
                         )
                         Text("Includes strictly the sum of Monthly Investments (excludes House Credit principal).")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                     .padding(16)
                     .glassPanel(theme: glassTheme, cornerRadius: 22)
-
-                    scenarioStressCard
 
                     // 4. Interactive Assumptions Card
                     VStack(alignment: .leading, spacing: 14) {
@@ -284,7 +282,7 @@ struct RetirementView: View {
                                 if activeProfile?.birthYear == nil {
                                     Text("Set Birth Year in Profile to personalize")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                                 }
                             }
                             Spacer()
@@ -312,6 +310,9 @@ struct RetirementView: View {
                     }
                     .padding(16)
                     .glassPanel(theme: glassTheme, cornerRadius: 22)
+
+                    // 5. Scenario & Stress Simulator (placed after Interactive Assumptions)
+                    scenarioStressCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
@@ -358,7 +359,7 @@ struct RetirementView: View {
         HStack {
             Text(title)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
             Spacer()
             Text(value)
                 .font(.subheadline.bold())
@@ -481,7 +482,7 @@ struct RetirementView: View {
                         .foregroundStyle(glassTheme.mainColor)
                         .monospacedDigit()
                 }
-                Slider(value: $extraLumpSumTodayEUR, in: 0...100000, step: 5000)
+                Slider(value: $extraLumpSumTodayEUR, in: 0...100000, step: 1000)
                     .tint(glassTheme.mainColor)
             }
 
@@ -489,7 +490,7 @@ struct RetirementView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(stressTestEnabled ? "Stressed Monthly Need" : "Scenario Monthly Need")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                     Text(MoneyFormatter.format(stressedMonthlyNeededEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0) + "/mo")
                         .font(.subheadline.bold())
                         .foregroundStyle(stressTestEnabled ? AppTheme.warmAmber : glassTheme.mainColor)
@@ -502,10 +503,10 @@ struct RetirementView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Corpus Gap @ Ret.")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                     Text(MoneyFormatter.format(stressedGapAtRetEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                         .font(.subheadline.bold())
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(SleekBluePalette.darkBlueInk)
                         .monospacedDigit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -516,7 +517,7 @@ struct RetirementView: View {
             HStack {
                 Text("Plan Monthly Need: \(MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))/mo")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                     .monospacedDigit()
                 Spacer()
                 let deltaSign = monthlyDeltaVsPlanEUR >= 0 ? "+" : "-"
@@ -528,7 +529,7 @@ struct RetirementView: View {
 
             Text("Stress shock shifts pre-return -1.5% (min 1%), post-return -1.0% (min 1%), and inflation +1.5% (max 8%).")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
         }
         .padding(18)
         .glassPanel(theme: glassTheme, cornerRadius: 24)

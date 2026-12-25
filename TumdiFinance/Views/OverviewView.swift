@@ -26,7 +26,6 @@ struct OverviewView: View {
     @State private var showAddPillar = false
     @State private var editingPillar: WealthPillar?
 
-
     private var currentProfileId: UUID {
         LaunchDummySeedData.resolveActiveProfile(profiles: profiles, activeProfileID: activeProfileID)?.id ?? LaunchDummySeedData.unownedID
     }
@@ -46,7 +45,6 @@ struct OverviewView: View {
         AppCurrency(rawValue: currencyRaw) ?? .eur
     }
 
-    // MARK: - Single Source of Truth Cashflow Calculations (Matches Monthly Tab 1:1)
     private var totalIncomeEUR: Double {
         incomes.reduce(0) { $0 + $1.monthlyAmountEUR }
     }
@@ -111,7 +109,6 @@ struct OverviewView: View {
         totalIncomeEUR > 0 ? (investmentTotalEUR / totalIncomeEUR) * 100.0 : 0
     }
 
-    // MARK: - Wealth & Debt Metrics
     private var totalGrossWealthEUR: Double {
         pillars.reduce(0) { $0 + $1.currentValueEUR }
     }
@@ -143,22 +140,9 @@ struct OverviewView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     SampleDataWarningBanner(sampleCount: sampleItemCount)
-
-                    // On-Device AI Copilot (Hybrid Local Engine + Apple On-Device Model)
-                    onDeviceAICopilotCard
-
-                    // 1. Modern Net Worth & Gross Wealth Hero Card
                     heroWealthCard
-
-                    // 2. Graphical Monthly Inflow vs. Outflow Comparison (Synced with Monthly Tab)
                     monthlyCashflowComparisonCard
-
-                    // 3. Wealth Allocation Donut + Editable Wealth Positions (+ Add / Edit)
                     wealthAllocationCard
-
-                    netWorthHistoryAndExportCard
-
-                    // 4. Monthly Outflow Mix (Synced with Monthly Tab Categories & Non-House EMIs)
                     monthlyOutflowMixCard
                 }
                 .padding(.horizontal, 16)
@@ -222,8 +206,6 @@ struct OverviewView: View {
             }
         }
     }
-
-    // MARK: - Subviews
 
     private var heroWealthCard: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -294,7 +276,7 @@ struct OverviewView: View {
                         .font(.headline.bold())
                     Text("Live-synced with Monthly tab")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
                 Spacer()
                 let isDeficit = totalOutflowEUR > totalIncomeEUR
@@ -306,7 +288,6 @@ struct OverviewView: View {
                     .foregroundStyle(isDeficit ? .red : .green)
             }
 
-            // Graphical Bar Chart Comparison
             Chart(cashflowChartData) { item in
                 BarMark(
                     x: .value("Type", item.label),
@@ -318,7 +299,7 @@ struct OverviewView: View {
                     Text(MoneyFormatter.format(item.amountEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                         .font(.caption.bold())
                         .monospacedDigit()
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(SleekBluePalette.darkBlueInk)
                 }
             }
             .chartYAxis {
@@ -337,12 +318,14 @@ struct OverviewView: View {
             Divider()
 
             HStack {
-                Text("Inflow: \(MoneyFormatter.format(totalIncomeEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2))")
+                let incFmt = MoneyFormatter.format(totalIncomeEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2)
+                Text("Inflow: \(incFmt)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.green)
                     .monospacedDigit()
                 Spacer()
-                Text("Outflow: \(MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2))")
+                let outFmt = MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2)
+                Text("Outflow: \(outFmt)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? .red : .primary)
                     .monospacedDigit()
@@ -360,7 +343,6 @@ struct OverviewView: View {
         }
         .padding(18)
         .glassPanel(theme: glassTheme, cornerRadius: 24)
-        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
 
     private var wealthAllocationCard: some View {
@@ -371,7 +353,7 @@ struct OverviewView: View {
                         .font(.headline.bold())
                     Text("Investments, Pensions, Real Estate & Cash")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
                 Spacer()
                 Button {
@@ -390,12 +372,12 @@ struct OverviewView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "building.columns")
                         .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                     Text("No wealth positions added yet")
                         .font(.subheadline.weight(.medium))
                     Text("Tap + Add to include your investment portfolio, pension position, house valuation, or cash.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
@@ -415,7 +397,6 @@ struct OverviewView: View {
 
                 Divider()
 
-                // Editable Wealth Positions List
                 VStack(spacing: 10) {
                     ForEach(pillars) { pillar in
                         SwipeToDeleteContainer(
@@ -433,27 +414,28 @@ struct OverviewView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(pillar.name)
                                             .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(SleekBluePalette.darkBlueInk)
                                         Text(pillar.category)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                                     }
                                     Spacer()
                                     VStack(alignment: .trailing, spacing: 2) {
                                         Text(MoneyFormatter.format(pillar.currentValueEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                                             .font(.subheadline.bold())
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(SleekBluePalette.darkBlueInk)
                                             .monospacedDigit()
                                         if pillar.projected2030EUR > 0 {
-                                            Text("2030 Est: \(MoneyFormatter.format(pillar.projected2030EUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))")
+                                            let projFmt = MoneyFormatter.format(pillar.projected2030EUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0)
+                                            Text("2030 Est: \(projFmt)")
                                                 .font(.caption2)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                                                 .monospacedDigit()
                                         }
                                     }
                                     Image(systemName: "pencil")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                                 }
                                 .padding(.vertical, 4)
                             }
@@ -474,314 +456,124 @@ struct OverviewView: View {
         }
         .padding(18)
         .glassPanel(theme: glassTheme, cornerRadius: 24)
-        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
+
+    private struct OutflowPieSlice: Identifiable {
+        let id = UUID()
+        let name: String
+        let amountEUR: Double
+        let pct: Double
+        let color: Color
+    }
+
+    private var hobbiesOutflowEUR: Double {
+        let hobbyCategoryIds = Set(categories.filter { $0.name.lowercased().contains("hobbi") }.map(\.id))
+        return expenses
+            .filter { exp in
+                hobbyCategoryIds.contains(exp.categoryId) ||
+                exp.categoryNameSnapshot.lowercased().contains("hobbi") ||
+                exp.title.lowercased().contains("hobbi")
+            }
+            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
+    }
+
+    private var investmentsOutflowEUR: Double {
+        investmentTotalEUR
+    }
+
+    private var remainingExpensesOutflowEUR: Double {
+        max(0, totalOutflowEUR - investmentsOutflowEUR - hobbiesOutflowEUR)
+    }
+
+    private var outflowPieSlices: [OutflowPieSlice] {
+        let total = max(0, totalOutflowEUR)
+        let items: [(String, Double, Color)] = [
+            ("Investments", investmentsOutflowEUR, .blue),
+            ("Hobbies", hobbiesOutflowEUR, .orange),
+            ("Expenses", remainingExpensesOutflowEUR, AppTheme.slateBlue)
+        ]
+        return items.map { name, amt, col in
+            OutflowPieSlice(
+                name: name,
+                amountEUR: amt,
+                pct: total > 0 ? (amt / total) * 100.0 : 0,
+                color: col
+            )
+        }
+    }
+
     private var monthlyOutflowMixCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Monthly Outflow Mix")
-                .font(.headline.bold())
-
-            if nonHouseCreditEMIsEUR > 0 {
-                let emiShare = totalOutflowEUR > 0 ? nonHouseCreditEMIsEUR / totalOutflowEUR : 0
-                VStack(spacing: 5) {
-                    HStack {
-                        Label("Credits / Loan EMIs", systemImage: "creditcard.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.purple)
-                        Spacer()
-                        Text(MoneyFormatter.format(nonHouseCreditEMIsEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text(String(format: "(%.1f%%)", emiShare * 100))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ProgressView(value: min(1, max(0, emiShare)))
-                        .tint(.purple)
-                }
-            }
-
-            ForEach(categories) { cat in
-                let catSum = categoryTotalEUR(cat)
-                let share = totalOutflowEUR > 0 ? catSum / totalOutflowEUR : 0
-                VStack(spacing: 5) {
-                    HStack {
-                        Label(cat.name, systemImage: cat.symbolName)
-                            .font(.subheadline)
-                            .foregroundStyle(cat.swiftUIColor)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(MoneyFormatter.format(catSum, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text(String(format: "(%.1f%%)", share * 100))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ProgressView(value: min(1, max(0, share)))
-                        .tint(cat.swiftUIColor)
-                }
-            }
-        }
-        .padding(18)
-        .glassPanel(theme: glassTheme, cornerRadius: 24)
-        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 4)
-    }
-    // MARK: - Net Worth History & CSV Export (#3)
-    @State private var snapshotRange: String = "All"
-    @State private var csvExportURL: URL?
-
-    private var profileSnapshots: [NetWorthSnapshot] {
-        let list = allSnapshots.filter { $0.profileId == currentProfileId }
-        let cutoff: Date? = {
-            switch snapshotRange {
-            case "3M": return Calendar.current.date(byAdding: .month, value: -3, to: Date())
-            case "6M": return Calendar.current.date(byAdding: .month, value: -6, to: Date())
-            case "1Y": return Calendar.current.date(byAdding: .year, value: -1, to: Date())
-            default: return nil
-            }
-        }()
-        if let cutoff {
-            return list.filter { $0.recordedAt >= cutoff }
-        }
-        return list
-    }
-
-    private func recordNetWorthSnapshot() {
-        let snap = NetWorthSnapshot(
-            profileId: currentProfileId,
-            recordedAt: Date(),
-            grossWealthEUR: totalGrossWealthEUR,
-            totalDebtEUR: totalDebtEUR,
-            netWorthEUR: netWorthEUR,
-            monthlyNetBalanceEUR: netCashflowEUR
-        )
-        context.insert(snap)
-        try? context.save()
-        csvExportURL = LocalBackupManager.exportCSV(context: context, profileId: currentProfileId)
-    }
-
-    private var netWorthHistoryAndExportCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Net Worth History & Export")
-                        .font(.headline.bold())
-                    Text("Snapshots & CSV data export")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    recordNetWorthSnapshot()
-                } label: {
-                    Label("Snapshot", systemImage: "camera.badge.clock")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.bordered)
-                .tint(glassTheme.mainColor)
-
-                if let url = csvExportURL ?? LocalBackupManager.exportCSV(context: context, profileId: currentProfileId) {
-                    ShareLink(item: url) {
-                        Label("CSV", systemImage: "tablecells")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(AppTheme.warmAmber)
-                }
-            }
-
-            Picker("Range", selection: $snapshotRange) {
-                Text("3M").tag("3M")
-                Text("6M").tag("6M")
-                Text("1Y").tag("1Y")
-                Text("All").tag("All")
-            }
-            .pickerStyle(.segmented)
-
-            if profileSnapshots.isEmpty {
-                VStack(spacing: 6) {
-                    Text("No snapshots recorded yet")
-                        .font(.subheadline.weight(.medium))
-                    Text("Tap Snapshot to log your current net worth (\(MoneyFormatter.format(netWorthEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))) and export CSV.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .glassInset(theme: glassTheme, cornerRadius: 14)
-            } else {
-                Chart(profileSnapshots) { snap in
-                    AreaMark(
-                        x: .value("Date", snap.recordedAt),
-                        y: .value("Net Worth", snap.netWorthEUR)
-                    )
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [glassTheme.mainColor.opacity(0.32), glassTheme.mainColor.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    LineMark(
-                        x: .value("Date", snap.recordedAt),
-                        y: .value("Net Worth", snap.netWorthEUR)
-                    )
-                    .foregroundStyle(glassTheme.mainColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2.2))
-                }
-                .frame(height: 150)
-            }
-        }
-        .padding(18)
-        .glassPanel(theme: glassTheme, cornerRadius: 24)
-    }
-
-
-    // MARK: - Local-First Hybrid AI Copilot (On-Device Only, Zero External Transfer)
-    @StateObject private var localAIEngine = LocalAIEngine()
-    @State private var aiNarrativeText: String = ""
-    @State private var isGeneratingAINarrative: Bool = false
-
-    private var liquidWealthEUR: Double {
-        pillars
-            .filter { p in
-                let c = p.category.lowercased()
-                return !c.contains("pension") && !c.contains("riester") && !c.contains("rürup") && !c.contains("ruerup") && !c.contains("bav") && !c.contains("real estate") && !c.contains("house") && !c.contains("immobil")
-            }
-            .reduce(0) { $0 + $1.currentValueEUR }
-    }
-
-    private var aiContextSnapshot: LocalFinancialContextSnapshot {
-        let activeName = profiles.first(where: { $0.id == currentProfileId })?.name ?? "Active Profile"
-        let highestLoan = loans.max(by: { $0.annualInterestRate < $1.annualInterestRate })
-        let sortedSnaps = allSnapshots.filter { $0.profileId == currentProfileId }.sorted { $0.recordedAt < $1.recordedAt }
-        let snapDelta: Double? = {
-            guard sortedSnaps.count >= 2 else { return nil }
-            let prev = sortedSnaps[sortedSnaps.count - 2].netWorthEUR
-            let last = sortedSnaps[sortedSnaps.count - 1].netWorthEUR
-            return last - prev
-        }()
-        return LocalFinancialContextSnapshot(
-            profileName: activeName,
-            monthlyIncomeEUR: totalIncomeEUR,
-            monthlyOutflowEUR: totalOutflowEUR,
-            netCashflowEUR: netCashflowEUR,
-            savingsRatePct: savingsRatePct,
-            grossWealthEUR: totalGrossWealthEUR,
-            liquidWealthEUR: liquidWealthEUR,
-            totalDebtEUR: totalDebtEUR,
-            netWorthEUR: netWorthEUR,
-            highestAprLoanName: highestLoan?.name,
-            highestAprPct: (highestLoan?.annualInterestRate ?? 0) * 100.0,
-            snapshotCount: sortedSnaps.count,
-            latestSnapshotDeltaEUR: snapDelta
-        )
-    }
-
-    private var onDeviceAICopilotCard: some View {
-        let insights = localAIEngine.buildDeterministicInsights(from: aiContextSnapshot)
-        let displayedSummary = aiNarrativeText.isEmpty
-            ? localAIEngine.buildDeterministicSummary(from: aiContextSnapshot, currency: currency, eurToInr: marketService.eurInrRate)
-            : aiNarrativeText
+        let slices = outflowPieSlices
+        let total = max(0, totalOutflowEUR)
 
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "cpu.fill")
-                            .foregroundStyle(glassTheme.mainColor)
-                        Text("On-Device AI Copilot")
-                            .font(.headline.bold())
-                    }
-                    Text(localAIEngine.mode.rawValue)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(glassTheme.mainColor)
-                }
+            HStack {
+                Text("Monthly Outflow")
+                    .font(.headline.bold())
                 Spacer()
-                Button {
-                    Task {
-                        isGeneratingAINarrative = true
-                        await localAIEngine.generateHybridNarrative(
-                            from: aiContextSnapshot,
-                            currency: currency,
-                            eurToInr: marketService.eurInrRate
-                        )
-                        aiNarrativeText = localAIEngine.narrativeSummary
-                        isGeneratingAINarrative = false
-                    }
-                } label: {
-                    if isGeneratingAINarrative {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Analyze", systemImage: "sparkles")
-                            .font(.caption.weight(.semibold))
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(glassTheme.mainColor)
+                Text(MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    .monospacedDigit()
             }
 
-            Text(displayedSummary)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glassInset(theme: glassTheme, cornerRadius: 14)
-
-            VStack(spacing: 8) {
-                ForEach(insights) { item in
-                    HStack(alignment: .top, spacing: 10) {
-                        Circle()
-                            .fill(Color(hex: item.severityColorHex) ?? glassTheme.mainColor)
-                            .frame(width: 8, height: 8)
-                            .padding(.top, 5)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(item.title)
-                                    .font(.caption.weight(.semibold))
-                                Spacer()
-                                Text(item.metricText)
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(Color(hex: item.severityColorHex) ?? glassTheme.mainColor)
-                                    .monospacedDigit()
-                            }
-                            Text(item.detail)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+            if total <= 0 {
+                Text("No monthly outflow recorded yet.")
+                    .font(.caption)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .glassInset(theme: glassTheme, cornerRadius: 14)
+            } else {
+                Chart(slices) { slice in
+                    SectorMark(
+                        angle: .value("Amount", max(0.01, slice.amountEUR)),
+                        innerRadius: .ratio(0.45),
+                        angularInset: 2
+                    )
+                    .foregroundStyle(slice.color)
+                    .annotation(position: .overlay) {
+                        if slice.pct >= 5 {
+                            Text(String(format: "%.1f%%", slice.pct))
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .monospacedDigit()
                         }
                     }
-                    .padding(10)
-                    .glassInset(theme: glassTheme, cornerRadius: 12)
                 }
-            }
+                .frame(height: 190)
 
-            HStack(spacing: 6) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Color(hex: "#10B981") ?? .green)
-                Text(localAIEngine.aiStatusNote)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                VStack(spacing: 8) {
+                    ForEach(slices) { slice in
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(slice.color)
+                                .frame(width: 10, height: 10)
+                            Text(slice.name)
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text(String(format: "%.1f%%", slice.pct))
+                                .font(.subheadline.bold())
+                                .foregroundStyle(slice.color)
+                                .monospacedDigit()
+                            Text(MoneyFormatter.format(slice.amountEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                .font(.caption)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
+                                .monospacedDigit()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .glassInset(theme: glassTheme, cornerRadius: 12)
+                    }
+                }
             }
         }
         .padding(18)
         .glassPanel(theme: glassTheme, cornerRadius: 24)
-        .onAppear {
-            localAIEngine.refreshAvailability()
-            if aiNarrativeText.isEmpty {
-                aiNarrativeText = localAIEngine.buildDeterministicSummary(
-                    from: aiContextSnapshot,
-                    currency: currency,
-                    eurToInr: marketService.eurInrRate
-                )
-            }
-        }
     }
 
 }
+
 private struct HeroMetricChip: View {
     @Environment(\.colorScheme) private var colorScheme
     let icon: String

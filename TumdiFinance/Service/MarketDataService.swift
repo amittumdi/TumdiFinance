@@ -140,9 +140,30 @@ final class MarketDataService: ObservableObject {
     private let cacheKeyFX = "TumdiFinance_CachedFX_v14"
     private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v14"
 
+    static let liveRefreshInterval: TimeInterval = 900
+
+    private static let fastSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 10
+        cfg.timeoutIntervalForResource = 18
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCache = nil
+        return URLSession(configuration: cfg)
+    }()
+
+    private var lastLiveRefreshAt: Date?
+
     init() {
         loadCache()
         syncIndicesWithSelection()
+    }
+
+    func refreshIfStale(maxAge: TimeInterval = MarketDataService.liveRefreshInterval) async {
+        let referenceDate = lastLiveRefreshAt ?? lastUpdated
+        if let last = referenceDate, Date().timeIntervalSince(last) < maxAge, !indices.isEmpty {
+            return
+        }
+        await refreshLiveQuotes(force: true)
     }
 
     private func loadCache() {
@@ -198,19 +219,40 @@ final class MarketDataService: ObservableObject {
         }
     }
 
-    func refreshLiveQuotes() async {
+    func refreshLiveQuotes(force: Bool = false) async {
+        if !force, let last = lastLiveRefreshAt, Date().timeIntervalSince(last) < Self.liveRefreshInterval, !indices.isEmpty {
+            return
+        }
         isLoading = true
         defer { isLoading = false }
 
         if let fxSeries = await fetchDailyHistory(symbol: "EURINR=X", range: "5d"),
-           let latestFX = fxSeries.regularMarketPrice ?? fxSeries.points.last?.close {
+           let latestFX = fxSeries.regularMarketPrice ?? fxSeries.points.last?.close,
+           latestFX.isFinite, latestFX > 0 {
             self.eurInrRate = latestFX
         }
+        lastLiveRefreshAt = Date()
 
         syncIndicesWithSelection()
+        let symbolsToFetch = indices.map { $0.symbol }
+        let fetchedBySymbol = await withTaskGroup(of: (String, HistorySeries?).self, returning: [String: HistorySeries].self) { group in
+            for sym in symbolsToFetch {
+                group.addTask {
+                    let history = await self.fetchDailyHistory(symbol: sym, range: "max")
+                    return (sym, history)
+                }
+            }
+            var map: [String: HistorySeries] = [:]
+            for await (sym, history) in group {
+                if let history, !history.points.isEmpty {
+                    map[sym] = history
+                }
+            }
+            return map
+        }
         for idx in indices.indices {
             let sym = indices[idx].symbol
-            if let history = await fetchDailyHistory(symbol: sym, range: "max"), !history.points.isEmpty {
+            if let history = fetchedBySymbol[sym], !history.points.isEmpty {
                 let latestPrice = history.regularMarketPrice ?? history.points.last!.close
                 let range52 = compute52WRange(points: history.points, endPrice: latestPrice)
 
@@ -246,8 +288,12 @@ final class MarketDataService: ObservableObject {
             return nil
         }
 
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let (data, _) = try await Self.fastSession.data(for: req)
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             guard let chart = json?["chart"] as? [String: Any],
                   let results = chart["result"] as? [[String: Any]],
@@ -269,7 +315,15 @@ final class MarketDataService: ObservableObject {
             }
             guard !points.isEmpty else { return nil }
 
-            let latestPrice = (meta["regularMarketPrice"] as? Double) ?? points.last!.close
+            let parsedMetaPrice: Double? = {
+                if let d = meta["regularMarketPrice"] as? Double, d.isFinite, d > 0 { return d }
+                if let n = meta["regularMarketPrice"] as? NSNumber {
+                    let v = n.doubleValue
+                    if v.isFinite, v > 0 { return v }
+                }
+                return nil
+            }()
+            let latestPrice = parsedMetaPrice ?? points.last!.close
             return HistorySeries(regularMarketPrice: latestPrice, points: points)
         } catch {
             return nil

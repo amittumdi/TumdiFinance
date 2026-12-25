@@ -386,7 +386,6 @@ struct ExpensesView: View {
         }
         .padding(18)
         .glassHero(theme: glassTheme, cornerRadius: 24)
-        .shadow(color: .black.opacity(0.16), radius: 12, x: 0, y: 6)
     }
 
     private var quickAddStripCard: some View {
@@ -394,11 +393,11 @@ struct ExpensesView: View {
             HStack {
                 Label("Quick-Add Bills & Subscriptions", systemImage: "bolt.badge.plus")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Spacer()
                 Text("Tap to add")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -436,11 +435,11 @@ struct ExpensesView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(preset.title)
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(SleekBluePalette.darkBlueInk)
                                         .lineLimit(1)
                                     Text(MoneyFormatter.format(preset.defaultAmountEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                                         .monospacedDigit()
                                 }
                             }
@@ -478,7 +477,7 @@ struct ExpensesView: View {
                             .font(.subheadline.weight(.semibold))
                         Text("\(loan.instituteName) • \(loan.purpose.shortLabel)")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                     Spacer()
                     Text(MoneyFormatter.format(loan.monthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
@@ -491,7 +490,6 @@ struct ExpensesView: View {
         }
         .padding(16)
         .glassPanel(theme: glassTheme, cornerRadius: 22)
-        .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
     }
 
     private var inflowsCard: some View {
@@ -526,10 +524,10 @@ struct ExpensesView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(SleekBluePalette.darkBlueInk)
                                 Text(item.sourceGroup)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                             }
                             Spacer()
                             Text(MoneyFormatter.format(item.monthlyAmountEUR, currency: currency, eurToInr: marketService.eurInrRate))
@@ -538,7 +536,7 @@ struct ExpensesView: View {
                                 .monospacedDigit()
                             Image(systemName: "pencil")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                         }
                         .padding(12)
                         .glassInset(theme: glassTheme, cornerRadius: 14)
@@ -556,7 +554,6 @@ struct ExpensesView: View {
         }
         .padding(16)
         .glassPanel(theme: glassTheme, cornerRadius: 22)
-        .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
     }
 
     private func categoryCard(for cat: CategoryDefinition) -> some View {
@@ -592,7 +589,7 @@ struct ExpensesView: View {
                     }
                     Text("\(catItems.count) item\(catItems.count == 1 ? "" : "s")")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
 
                 Spacer()
@@ -633,7 +630,7 @@ struct ExpensesView: View {
                             .foregroundStyle(.green)
                         Text("Principal portion from House Credit → Monthly Investments")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                     Spacer()
                     Text(MoneyFormatter.format(houseCreditPrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate))
@@ -651,7 +648,7 @@ struct ExpensesView: View {
                             .foregroundStyle(.blue)
                         Text("Interest portion from House Credit → House Expenses")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                     Spacer()
                     Text(MoneyFormatter.format(syncedExtra, currency: currency, eurToInr: marketService.eurInrRate))
@@ -676,7 +673,6 @@ struct ExpensesView: View {
         }
         .padding(16)
         .glassPanel(theme: glassTheme, cornerRadius: 22)
-        .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
     }
 }
 
@@ -800,10 +796,10 @@ private struct ExpenseEditorSheet: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(preset.name)
                                             .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(SleekBluePalette.darkBlueInk)
                                         Text("\(preset.assetType) • \(preset.ticker)")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                                     }
                                     Spacer()
                                     Image(systemName: "arrow.up.left.circle")
@@ -1098,7 +1094,7 @@ private struct ExpenseRowCard: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(SleekBluePalette.darkBlueInk)
                                 .lineLimit(1)
                             if item.frequency != .monthly || !item.note.isEmpty {
                                 HStack(spacing: 6) {
@@ -1111,13 +1107,13 @@ private struct ExpenseRowCard: View {
                                             .foregroundStyle(rowTheme.mainColor)
                                         Text("Billed: \(formattedBilled)")
                                             .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                                             .monospacedDigit()
                                     }
                                     if !item.note.isEmpty {
                                         Text(item.note)
                                             .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                                             .lineLimit(1)
                                     }
                                 }
@@ -1127,12 +1123,12 @@ private struct ExpenseRowCard: View {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(formattedMonthly)
                                 .font(.subheadline.bold())
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(SleekBluePalette.darkBlueInk)
                                 .monospacedDigit()
                         }
                         Image(systemName: "pencil")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                 }
                 .buttonStyle(.plain)

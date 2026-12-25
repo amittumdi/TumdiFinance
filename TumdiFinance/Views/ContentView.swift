@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 
 struct ContentView: View {
@@ -21,21 +22,39 @@ struct ContentView: View {
                 .tabItem { Label("Monthly", systemImage: "list.bullet.rectangle.portrait.fill") }
                 .tag(1)
 
-            CreditsView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
-                .tabItem { Label("Credits", systemImage: "creditcard.fill") }
-                .tag(2)
-
             IndicesView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
                 .tabItem { Label("Indices", systemImage: "globe.europe.africa.fill") }
+                .tag(2)
+
+            AnalysisAIView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
+                .tabItem { Label("Analysis", systemImage: "waveform.path.ecg.rectangle.fill") }
                 .tag(3)
 
             RetirementView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
                 .tabItem { Label("Retire", systemImage: "hourglass.bottomhalf.filled") }
                 .tag(4)
+
+            CreditsView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
+                .tabItem { Label("Credits", systemImage: "creditcard.fill") }
+                .tag(5)
+
+            OnDeviceAIView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
+                .tabItem { Label("On device AI", systemImage: "cpu.fill") }
+                .tag(6)
         }
         .tint(activeTabAccent)
         .task {
-            await marketService.refreshLiveQuotes()
+            await marketService.refreshLiveQuotes(force: true)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 900_000_000_000)
+                guard !Task.isCancelled else { break }
+                await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
+            }
         }
     }
 }

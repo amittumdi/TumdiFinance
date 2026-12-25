@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import UIKit
 
 // MARK: - Currency Preference
 enum AppCurrency: String, CaseIterable, Identifiable {
@@ -973,123 +974,7 @@ struct CurrencyToggleButton: View {
 }
 
 // MARK: - Local JSON Backup / Restore DTOs
-struct TumdiFinanceBackupDTO: Codable {
-    let exportedAt: Date
-    let categories: [CategoryDTO]
-    let incomes: [IncomeDTO]
-    let expenses: [ExpenseDTO]
-    let loans: [LoanDTO]
-    let pillars: [WealthPillarDTO]
-
-    struct CategoryDTO: Codable {
-        let id: UUID
-        let name: String
-        let symbolName: String
-        let colorHex: String
-        let isInvestmentCategory: Bool
-        let sortOrder: Int
-    }
-    struct IncomeDTO: Codable {
-        let id: UUID
-        let title: String
-        let sourceGroup: String
-        let monthlyAmountEUR: Double
-    }
-    struct ExpenseDTO: Codable {
-        let id: UUID
-        let title: String
-        let categoryId: UUID
-        let categoryNameSnapshot: String
-        let monthlyAmountEUR: Double
-        let isRecurring: Bool
-        let frequencyRaw: String?
-        let note: String
-    }
-    struct LoanDTO: Codable {
-        let id: UUID
-        let name: String
-        let instituteName: String
-        let purposeRaw: String
-        let principalEUR: Double
-        let annualInterestRate: Double
-        let monthlyEMI_EUR: Double
-        let startDate: Date
-        let durationMonths: Int
-        let isFullyAmortizing: Bool
-        let fixedInterestYears: Int
-        let annualSondertilgungEUR: Double
-        let postFixedRefinanceRate: Double
-    }
-    struct WealthPillarDTO: Codable {
-        let id: UUID
-        let name: String
-        let category: String
-        let taxBucket: String
-        let currentValueEUR: Double
-        let projected2030EUR: Double
-    }
-}
-
 enum LocalBackupManager {
-    static func exportJSON(context: ModelContext) -> URL? {
-        let categories = (try? context.fetch(FetchDescriptor<CategoryDefinition>())) ?? []
-        let incomes = (try? context.fetch(FetchDescriptor<IncomeItem>())) ?? []
-        let expenses = (try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []
-        let loans = (try? context.fetch(FetchDescriptor<LoanItem>())) ?? []
-        let pillars = (try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []
-
-        let dto = TumdiFinanceBackupDTO(
-            exportedAt: Date(),
-            categories: categories.map { .init(id: $0.id, name: $0.name, symbolName: $0.symbolName, colorHex: $0.colorHex, isInvestmentCategory: $0.isInvestmentCategory, sortOrder: $0.sortOrder) },
-            incomes: incomes.map { .init(id: $0.id, title: $0.title, sourceGroup: $0.sourceGroup, monthlyAmountEUR: $0.monthlyAmountEUR) },
-            expenses: expenses.map { .init(id: $0.id, title: $0.title, categoryId: $0.categoryId, categoryNameSnapshot: $0.categoryNameSnapshot, monthlyAmountEUR: $0.monthlyAmountEUR, isRecurring: $0.isRecurring, frequencyRaw: $0.frequencyRaw, note: $0.note) },
-            loans: loans.map { .init(id: $0.id, name: $0.name, instituteName: $0.instituteName, purposeRaw: $0.purposeRaw, principalEUR: $0.principalEUR, annualInterestRate: $0.annualInterestRate, monthlyEMI_EUR: $0.monthlyEMI_EUR, startDate: $0.startDate, durationMonths: $0.durationMonths, isFullyAmortizing: $0.isFullyAmortizing, fixedInterestYears: $0.fixedInterestYears, annualSondertilgungEUR: $0.annualSondertilgungEUR, postFixedRefinanceRate: $0.postFixedRefinanceRate) },
-            pillars: pillars.map { .init(id: $0.id, name: $0.name, category: $0.category, taxBucket: $0.taxBucket, currentValueEUR: $0.currentValueEUR, projected2030EUR: $0.projected2030EUR) }
-        )
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(dto) else { return nil }
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("TumdiFinance_Backup.json")
-        try? data.write(to: tempURL, options: .atomic)
-        return tempURL
-    }
-
-    static func importJSON(from url: URL, context: ModelContext) -> Bool {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return false }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let dto = try? decoder.decode(TumdiFinanceBackupDTO.self, from: data) else { return false }
-
-        (try? context.fetch(FetchDescriptor<ExpenseItem>()))?.forEach { context.delete($0) }
-        (try? context.fetch(FetchDescriptor<IncomeItem>()))?.forEach { context.delete($0) }
-        (try? context.fetch(FetchDescriptor<CategoryDefinition>()))?.forEach { context.delete($0) }
-        (try? context.fetch(FetchDescriptor<LoanItem>()))?.forEach { context.delete($0) }
-        (try? context.fetch(FetchDescriptor<WealthPillar>()))?.forEach { context.delete($0) }
-
-        for c in dto.categories {
-            context.insert(CategoryDefinition(id: c.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, name: c.name, symbolName: c.symbolName, colorHex: c.colorHex, isInvestmentCategory: c.isInvestmentCategory, sortOrder: c.sortOrder))
-        }
-        for i in dto.incomes {
-            context.insert(IncomeItem(id: i.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, title: i.title, sourceGroup: i.sourceGroup, monthlyAmountEUR: i.monthlyAmountEUR))
-        }
-        for e in dto.expenses {
-            let resolvedFreq = e.frequencyRaw ?? (e.isRecurring ? ExpenseFrequency.monthly.rawValue : ExpenseFrequency.oneTime.rawValue)
-            context.insert(ExpenseItem(id: e.id, title: e.title, categoryId: e.categoryId, categoryNameSnapshot: e.categoryNameSnapshot, monthlyAmountEUR: e.monthlyAmountEUR, isRecurring: e.isRecurring, frequencyRaw: resolvedFreq, note: e.note))
-        }
-        for l in dto.loans {
-            context.insert(LoanItem(id: l.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, name: l.name, instituteName: l.instituteName, purposeRaw: l.purposeRaw, principalEUR: l.principalEUR, annualInterestRate: l.annualInterestRate, monthlyEMI_EUR: l.monthlyEMI_EUR, startDate: l.startDate, durationMonths: l.durationMonths, isFullyAmortizing: l.isFullyAmortizing, fixedInterestYears: l.fixedInterestYears, annualSondertilgungEUR: l.annualSondertilgungEUR, postFixedRefinanceRate: l.postFixedRefinanceRate))
-        }
-        for p in dto.pillars {
-            context.insert(WealthPillar(id: p.id, profileId: LaunchDummySeedData.resolveActiveProfile(profiles: ((try? context.fetch(FetchDescriptor<UserProfile>())) ?? []), activeProfileID: UserDefaults.standard.string(forKey: "activeProfileID") ?? "")?.id ?? LaunchDummySeedData.unownedID, isSampleData: false, name: p.name, category: p.category, taxBucket: p.taxBucket, currentValueEUR: p.currentValueEUR, projected2030EUR: p.projected2030EUR))
-        }
-        try? context.save()
-        return true
-    }
-
     static func exportCSV(context: ModelContext, profileId: UUID) -> URL? {
         let pillars = ((try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []).filter { $0.profileId == profileId }
         let loans = ((try? context.fetch(FetchDescriptor<LoanItem>())) ?? []).filter { $0.profileId == profileId }
@@ -1168,180 +1053,21 @@ enum LocalBackupManager {
 }
 
 
-// MARK: - Distinct Per-Tab Visual Themes
-struct TabVisualTheme {
-    let tabName: String
-    let accentHex: String
-    let subTileBgHex: String
-    let subTileBorderHex: String
-    let summaryGradStartHex: String
-    let summaryGradEndHex: String
-    let screenBgGradStartHex: String
-    let screenBgGradEndHex: String
-
-    var accent: Color { Color(hex: accentHex) ?? .blue }
-    var subTileBg: Color { Color(hex: subTileBgHex) ?? Color(.secondarySystemGroupedBackground) }
-    var subTileBorder: Color { Color(hex: subTileBorderHex) ?? accent.opacity(0.28) }
-    var summaryGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color(hex: summaryGradStartHex) ?? Color(.darkGray),
-                Color(hex: summaryGradEndHex) ?? .black
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-    var screenBackgroundGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color(hex: screenBgGradStartHex) ?? Color(.systemGroupedBackground),
-                Color(hex: screenBgGradEndHex) ?? Color(.systemGroupedBackground)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    // 1. Overview: Warm Amber & Espresso-Slate Vault Theme
-    static let overview = TabVisualTheme(
-        tabName: "Overview",
-        accentHex: "#E19E44",
-        subTileBgHex: "#231E1B",
-        subTileBorderHex: "#E19E44",
-        summaryGradStartHex: "#14110F",
-        summaryGradEndHex: "#3B2814",
-        screenBgGradStartHex: "#12100E",
-        screenBgGradEndHex: "#1B1612"
-    )
-
-    // 2. Monthly: Emerald & Deep Forest Cashflow Theme
-    static let monthly = TabVisualTheme(
-        tabName: "Monthly",
-        accentHex: "#10B981",
-        subTileBgHex: "#13221C",
-        subTileBorderHex: "#10B981",
-        summaryGradStartHex: "#081712",
-        summaryGradEndHex: "#11382B",
-        screenBgGradStartHex: "#0B1410",
-        screenBgGradEndHex: "#101E18"
-    )
-
-    // 3. Credits: Royal Indigo & Sapphire Debt Theme
-    static let credits = TabVisualTheme(
-        tabName: "Credits",
-        accentHex: "#6366F1",
-        subTileBgHex: "#171A2B",
-        subTileBorderHex: "#6366F1",
-        summaryGradStartHex: "#0E1022",
-        summaryGradEndHex: "#1E244D",
-        screenBgGradStartHex: "#0D0F1C",
-        screenBgGradEndHex: "#13172B"
-    )
-
-    // 4. Indices: Cyan & Midnight Teal Market Theme
-    static let indices = TabVisualTheme(
-        tabName: "Indices",
-        accentHex: "#06B6D4",
-        subTileBgHex: "#112228",
-        subTileBorderHex: "#06B6D4",
-        summaryGradStartHex: "#08171C",
-        summaryGradEndHex: "#103947",
-        screenBgGradStartHex: "#0A1317",
-        screenBgGradEndHex: "#0E1D23"
-    )
-
-    // 5. Retire: Rose-Gold & Plum Horizon Theme
-    static let retire = TabVisualTheme(
-        tabName: "Retire",
-        accentHex: "#F43F5E",
-        subTileBgHex: "#26151C",
-        subTileBorderHex: "#F43F5E",
-        summaryGradStartHex: "#1B0C12",
-        summaryGradEndHex: "#421728",
-        screenBgGradStartHex: "#140B0F",
-        screenBgGradEndHex: "#1F1017"
-    )
-}
-
-// MARK: - Two-Color Theme + Auto-Adapted WCAG Font Contrast
-struct AdaptiveThemePalette {
-    let mainHex: String
-    let gradientBgHex: String
-    let colorScheme: ColorScheme
-
-    var mainColor: Color { Color(hex: mainHex) ?? .blue }
-    var gradientColor: Color { Color(hex: gradientBgHex) ?? .blue }
-
-    var cardBackground: Color {
-        colorScheme == .dark ? (Color(hex: "#141821") ?? .black) : (Color(hex: "#FFFFFF") ?? .white)
-    }
-
-    var subTileBackground: Color {
-        colorScheme == .dark ? (Color(hex: "#1E2430") ?? .secondary) : (Color(hex: "#F1F5F9") ?? .secondary)
-    }
-
-    var primaryInk: Color {
-        Self.bestInk(forHex: colorScheme == .dark ? "#141821" : "#FFFFFF")
-    }
-
-    var secondaryInk: Color {
-        colorScheme == .dark ? (Color(hex: "#CBD5E1") ?? .secondary) : (Color(hex: "#475569") ?? .secondary)
-    }
-
-    var accentInk: Color {
-        Self.bestInk(forHex: mainHex)
-    }
-
-    var screenGradient: LinearGradient {
-        let base = colorScheme == .dark ? (Color(hex: "#0B0E14") ?? .black) : (Color(hex: "#F8FAFC") ?? .white)
-        return LinearGradient(
-            colors: [
-                base,
-                gradientColor.opacity(colorScheme == .dark ? 0.24 : 0.18),
-                mainColor.opacity(colorScheme == .dark ? 0.14 : 0.08)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    static func bestInk(forHex hex: String) -> Color {
-        let bgLum = relativeLuminance(hex: hex)
-        let darkLum = relativeLuminance(hex: "#0F172A")
-        let lightLum = relativeLuminance(hex: "#FFFFFF")
-        let contrastDark = (max(bgLum, darkLum) + 0.05) / (min(bgLum, darkLum) + 0.05)
-        let contrastLight = (max(bgLum, lightLum) + 0.05) / (min(bgLum, lightLum) + 0.05)
-        return contrastDark >= contrastLight ? (Color(hex: "#0F172A") ?? .black) : (Color(hex: "#FFFFFF") ?? .white)
-    }
-
-    private static func relativeLuminance(hex: String) -> Double {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&int)
-        let r = Double((int >> 16) & 0xFF) / 255.0
-        let g = Double((int >> 8) & 0xFF) / 255.0
-        let b = Double(int & 0xFF) / 255.0
-        func channel(_ c: Double) -> Double {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-    }
-}
-
-// MARK: - High-Contrast Layered Glass Theme & Adaptive Ink Engine (v31)
+// MARK: - Sleek White & Blue Theme Engine (Dark Blue Ink, Light-Only)
 struct GlassTabSpec {
     let index: Int
     let title: String
     let mainHex: String
     let gradientBgHex: String
 
+    // Pure White & Shades of Blue across all tabs
     static let all: [GlassTabSpec] = [
-        .init(index: 0, title: "Overview", mainHex: "#1D4ED8", gradientBgHex: "#93C5FD"),
-        .init(index: 1, title: "Monthly",  mainHex: "#0F766E", gradientBgHex: "#5EEAD4"),
-        .init(index: 2, title: "Credits",  mainHex: "#4338CA", gradientBgHex: "#A5B4FC"),
-        .init(index: 3, title: "Indices",  mainHex: "#0369A1", gradientBgHex: "#7DD3FC"),
-        .init(index: 4, title: "Retire",   mainHex: "#B45309", gradientBgHex: "#FCD34D")
+        .init(index: 0, title: "Overview",    mainHex: "#5B6CF9", gradientBgHex: "#EBEEFF"),
+        .init(index: 1, title: "Monthly",     mainHex: "#4F63F5", gradientBgHex: "#F5F7FF"),
+        .init(index: 2, title: "Indices",     mainHex: "#4059F0", gradientBgHex: "#EBEEFF"),
+        .init(index: 3, title: "Analysis AI", mainHex: "#5B6CF9", gradientBgHex: "#F5F7FF"),
+        .init(index: 4, title: "Retire",      mainHex: "#4F63F5", gradientBgHex: "#EBEEFF"),
+        .init(index: 5, title: "Credits",     mainHex: "#364CE0", gradientBgHex: "#F5F7FF")
     ]
 
     static func spec(forTab index: Int) -> GlassTabSpec {
@@ -1349,61 +1075,45 @@ struct GlassTabSpec {
     }
 }
 
+enum SleekBluePalette {
+    // Inspired by crisp modern Fintech (Aero White & Electric/Periwinkle Blue)
+    static let pureWhite = Color.white
+    static let crispIceBlue = Color(red: 0.96, green: 0.97, blue: 1.0)       // #F5F7FF
+    static let softSkyTint = Color(red: 0.92, green: 0.94, blue: 1.0)        // #EBEEFF
+    static let borderBlue = Color(red: 0.84, green: 0.87, blue: 0.98)        // #D6DEFA
+    static let royalBlue = Color(red: 0.36, green: 0.42, blue: 0.98)         // #5B6CF9 (Aero Fintech Blue)
+    static let azureBlue = Color(red: 0.25, green: 0.35, blue: 0.94)         // #4059F0
+    static let darkBlueInk = Color(red: 0.04, green: 0.11, blue: 0.30)       // #0B1B4D (High-contrast Dark Blue)
+    static let navyMutedInk = Color(red: 0.26, green: 0.32, blue: 0.48)      // #42527A (Readable secondary Dark Blue)
+}
+
 struct GlassThemeEngine {
     let mainHex: String
     let gradientBgHex: String
     let colorScheme: ColorScheme
 
-    var mainColor: Color { Color(hex: mainHex) ?? (Color(hex: "#1D4ED8") ?? .blue) }
-    var gradientColor: Color { Color(hex: gradientBgHex) ?? (Color(hex: "#93C5FD") ?? .blue) }
+    var mainColor: Color { Color(hex: mainHex) ?? SleekBluePalette.royalBlue }
+    var gradientColor: Color { Color(hex: gradientBgHex) ?? SleekBluePalette.softSkyTint }
 
-    var isDark: Bool { colorScheme == .dark }
+    var isDark: Bool { false }
 
-    // Card & Hero surfaces: clean, high-contrast frosted glass in both Bright and Dark modes
-    var glassFill: Color {
-        isDark ? (Color(hex: "#121826")?.opacity(0.92) ?? Color(.secondarySystemBackground)) : Color.white.opacity(0.84)
-    }
+    // Crisp White & Blue surfaces (no heavy blur/shadow lag)
+    var glassFill: Color { SleekBluePalette.pureWhite }
+    var heroGlassFill: Color { SleekBluePalette.pureWhite }
+    var insetGlassFill: Color { SleekBluePalette.crispIceBlue }
 
-    var heroGlassFill: Color {
-        isDark ? (Color(hex: "#151D2E")?.opacity(0.95) ?? Color(.secondarySystemBackground)) : Color.white.opacity(0.88)
-    }
+    // Dark Blue inks so text and numbers are always sharp and legible on White/Blue
+    var heroPrimaryInk: Color { SleekBluePalette.darkBlueInk }
+    var heroSecondaryInk: Color { SleekBluePalette.darkBlueInk }
+    var heroMutedInk: Color { SleekBluePalette.navyMutedInk }
+    var heroDividerColor: Color { SleekBluePalette.borderBlue }
 
-    var insetGlassFill: Color {
-        isDark ? (Color(hex: "#1B2438")?.opacity(0.90) ?? Color(.tertiarySystemBackground)) : Color.white.opacity(0.76)
-    }
-
-    // High-contrast readable ink on hero & glass cards in BOTH Bright Mode and Dark Mode
-    var heroPrimaryInk: Color {
-        isDark ? (Color(hex: "#F8FAFC") ?? .white) : (Color(hex: "#0F172A") ?? .black)
-    }
-
-    var heroSecondaryInk: Color {
-        isDark ? (Color(hex: "#CBD5E1") ?? .secondary) : (Color(hex: "#334155") ?? .secondary)
-    }
-
-    var heroMutedInk: Color {
-        isDark ? (Color(hex: "#94A3B8") ?? .secondary) : (Color(hex: "#475569") ?? .secondary)
-    }
-
-    var heroDividerColor: Color {
-        isDark ? Color.white.opacity(0.14) : (Color(hex: "#0F172A") ?? .black).opacity(0.12)
-    }
-
-    var accentBadgeBg: Color {
-        isDark ? mainColor.opacity(0.24) : mainColor.opacity(0.14)
-    }
-
-    var accentBadgeInk: Color {
-        isDark ? (Color(hex: "#93C5FD") ?? mainColor).opacity(0.95) : mainColor
-    }
+    var accentBadgeBg: Color { SleekBluePalette.softSkyTint }
+    var accentBadgeInk: Color { SleekBluePalette.darkBlueInk }
 
     var glassBorder: LinearGradient {
         LinearGradient(
-            colors: [
-                isDark ? Color.white.opacity(0.22) : Color.white,
-                mainColor.opacity(isDark ? 0.36 : 0.42),
-                isDark ? Color.white.opacity(0.10) : gradientColor.opacity(0.55)
-            ],
+            colors: [SleekBluePalette.borderBlue, mainColor.opacity(0.35)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -1411,113 +1121,61 @@ struct GlassThemeEngine {
 
     var insetBorder: LinearGradient {
         LinearGradient(
+            colors: [SleekBluePalette.borderBlue.opacity(0.85), SleekBluePalette.softSkyTint],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var primaryInk: Color { SleekBluePalette.darkBlueInk }
+    var secondaryInk: Color { SleekBluePalette.navyMutedInk }
+    var accentInk: Color { SleekBluePalette.pureWhite }
+
+    var ambientGlassGradient: LinearGradient {
+        LinearGradient(
             colors: [
-                isDark ? Color.white.opacity(0.16) : Color.white.opacity(0.95),
-                mainColor.opacity(isDark ? 0.22 : 0.24)
+                SleekBluePalette.crispIceBlue,
+                SleekBluePalette.pureWhite,
+                SleekBluePalette.softSkyTint
             ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
 
-    var primaryInk: Color {
-        Self.bestInk(forHex: isDark ? "#121826" : "#F8FAFC")
-    }
-
-    var secondaryInk: Color {
-        isDark ? (Color(hex: "#CBD5E1") ?? .secondary) : (Color(hex: "#475569") ?? .secondary)
-    }
-
-    var accentInk: Color {
-        Self.bestInk(forHex: mainHex)
-    }
-
-    var ambientGlassGradient: LinearGradient {
-        let topBase = isDark ? (Color(hex: "#080C14") ?? .black) : (Color(hex: "#E8EFF8") ?? .white)
-        let midGlow = isDark ? mainColor.opacity(0.16) : gradientColor.opacity(0.48)
-        let accentWash = isDark ? (Color(hex: "#0F172A") ?? .black).opacity(0.85) : mainColor.opacity(0.16)
-        let bottomBase = isDark ? (Color(hex: "#070A10") ?? .black) : (Color(hex: "#DCE6F3") ?? .white)
-        return LinearGradient(
-            colors: [topBase, midGlow, accentWash, bottomBase],
+    var heroGlassGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                SleekBluePalette.pureWhite,
+                SleekBluePalette.crispIceBlue,
+                SleekBluePalette.softSkyTint
+            ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-    }
-
-    var heroGlassGradient: LinearGradient {
-        if isDark {
-            return LinearGradient(
-                colors: [
-                    Color(hex: "#172033")?.opacity(0.96) ?? Color(.secondarySystemBackground),
-                    Color(hex: "#111827")?.opacity(0.96) ?? Color(.systemBackground),
-                    mainColor.opacity(0.18)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        } else {
-            return LinearGradient(
-                colors: [
-                    Color.white.opacity(0.92),
-                    gradientColor.opacity(0.28),
-                    mainColor.opacity(0.11)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-    }
-
-    static func bestInk(forHex hex: String) -> Color {
-        let bgLum = relativeLuminance(hex: hex)
-        let darkLum = relativeLuminance(hex: "#0F172A")
-        let lightLum = relativeLuminance(hex: "#FFFFFF")
-        let contrastDark = (max(bgLum, darkLum) + 0.05) / (min(bgLum, darkLum) + 0.05)
-        let contrastLight = (max(bgLum, lightLum) + 0.05) / (min(bgLum, lightLum) + 0.05)
-        return contrastDark >= contrastLight ? (Color(hex: "#0F172A") ?? .black) : (Color(hex: "#FFFFFF") ?? .white)
-    }
-
-    private static func relativeLuminance(hex: String) -> Double {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&int)
-        let r = Double((int >> 16) & 0xFF) / 255.0
-        let g = Double((int >> 8) & 0xFF) / 255.0
-        let b = Double(int & 0xFF) / 255.0
-        func channel(_ c: Double) -> Double {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
     }
 }
 
 struct GlassPanelModifier: ViewModifier {
     let theme: GlassThemeEngine
-    var cornerRadius: CGFloat = 22
+    var cornerRadius: CGFloat = 20
 
     func body(content: Content) -> some View {
         content
             .background(
-                LinearGradient(
-                    colors: theme.isDark
-                        ? [Color(hex: "#131A29")?.opacity(0.95) ?? Color(.secondarySystemBackground), Color(hex: "#0E1420")?.opacity(0.95) ?? Color(.systemBackground)]
-                        : [Color.white.opacity(0.94), Color(hex: "#F1F5F9")?.opacity(0.90) ?? .white],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
+                SleekBluePalette.pureWhite,
                 in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(theme.glassBorder, lineWidth: 1.2)
+                    .stroke(SleekBluePalette.borderBlue, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.36 : 0.08), radius: 10, x: 0, y: 5)
     }
 }
 
 struct GlassHeroModifier: ViewModifier {
     let theme: GlassThemeEngine
-    var cornerRadius: CGFloat = 24
+    var cornerRadius: CGFloat = 22
 
     func body(content: Content) -> some View {
         content
@@ -1527,40 +1185,41 @@ struct GlassHeroModifier: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(theme.glassBorder, lineWidth: 1.35)
+                    .stroke(theme.mainColor.opacity(0.32), lineWidth: 1.2)
             )
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.38 : 0.12), radius: 12, x: 0, y: 6)
     }
 }
 
 struct GlassInsetModifier: ViewModifier {
     let theme: GlassThemeEngine
-    var cornerRadius: CGFloat = 14
+    var cornerRadius: CGFloat = 12
 
     func body(content: Content) -> some View {
         content
-            .background(theme.insetGlassFill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(
+                SleekBluePalette.crispIceBlue,
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(theme.insetBorder, lineWidth: 0.9)
+                    .stroke(SleekBluePalette.borderBlue.opacity(0.7), lineWidth: 0.8)
             )
     }
 }
 
 extension View {
-    func glassPanel(theme: GlassThemeEngine, cornerRadius: CGFloat = 22) -> some View {
+    func glassPanel(theme: GlassThemeEngine, cornerRadius: CGFloat = 20) -> some View {
         modifier(GlassPanelModifier(theme: theme, cornerRadius: cornerRadius))
     }
 
-    func glassHero(theme: GlassThemeEngine, cornerRadius: CGFloat = 24) -> some View {
+    func glassHero(theme: GlassThemeEngine, cornerRadius: CGFloat = 22) -> some View {
         modifier(GlassHeroModifier(theme: theme, cornerRadius: cornerRadius))
     }
 
-    func glassInset(theme: GlassThemeEngine, cornerRadius: CGFloat = 14) -> some View {
+    func glassInset(theme: GlassThemeEngine, cornerRadius: CGFloat = 12) -> some View {
         modifier(GlassInsetModifier(theme: theme, cornerRadius: cornerRadius))
     }
 }
-
 
 // MARK: - Shared Multi-Profile Switcher & Manager (All Tabs)
 struct ProfileToolbarButton: View {

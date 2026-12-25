@@ -99,7 +99,6 @@ struct CreditsView: View {
                     }
                     .padding(18)
                     .glassHero(theme: glassTheme, cornerRadius: 24)
-                    .shadow(color: .black.opacity(0.16), radius: 12, x: 0, y: 6)
 
                     // Sondertilgung & Payoff Simulator
                     sondertilgungSimulatorCard
@@ -270,7 +269,7 @@ struct CreditsView: View {
                                 .font(.headline.bold())
                             Text("Extra annual principal & post-fixed rate impact")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                         }
                         Spacer()
                         if loans.count > 1 {
@@ -339,7 +338,7 @@ struct CreditsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Interest Saved")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                             Text(MoneyFormatter.format(interestSaved, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                                 .font(.subheadline.bold())
                                 .foregroundStyle(Color(hex: "#34D399") ?? .green)
@@ -352,7 +351,7 @@ struct CreditsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Time Shaved")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                             Text("\(monthsSaved) mos")
                                 .font(.subheadline.bold())
                                 .foregroundStyle(glassTheme.mainColor)
@@ -365,10 +364,10 @@ struct CreditsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(loan.isFullyAmortizing ? "End Balance" : "Restschuld")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
                             Text(MoneyFormatter.format(accSim.endingBalance, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                                 .font(.subheadline.bold())
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(SleekBluePalette.darkBlueInk)
                                 .monospacedDigit()
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -451,7 +450,6 @@ private struct CreditCardView: View {
             }
             .padding(16)
             .glassPanel(theme: glassTheme, cornerRadius: 22)
-            .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -465,10 +463,10 @@ private struct CreditCardView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(loan.name)
                     .font(.headline.bold())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(SleekBluePalette.darkBlueInk)
                 Label(loan.instituteName, systemImage: "building.columns.fill")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 6) {
@@ -480,7 +478,7 @@ private struct CreditCardView: View {
                     .foregroundStyle(AppTheme.slateBlue)
                 Label("Edit", systemImage: "pencil")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
             }
         }
     }
@@ -513,7 +511,7 @@ private struct CreditCardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Interest (House Expense)")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Text(interestText)
                     .font(.caption.bold())
                     .foregroundStyle(AppTheme.slateBlue)
@@ -523,7 +521,7 @@ private struct CreditCardView: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text("Principal / Tilgung (Investment)")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Text(principalText)
                     .font(.caption.bold())
                     .foregroundStyle(.green)
@@ -539,17 +537,17 @@ private struct CreditCardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Credit Amount")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Text(creditAmountText)
                     .font(.subheadline.bold())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(SleekBluePalette.darkBlueInk)
                     .monospacedDigit()
             }
             Spacer()
             VStack(alignment: .center, spacing: 2) {
                 Text("EMI / mo")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Text(emiText)
                     .font(.subheadline.bold())
                     .foregroundStyle(AppTheme.slateBlue)
@@ -559,10 +557,10 @@ private struct CreditCardView: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(loan.isFullyAmortizing ? "Payoff Date" : "Rate Fixed Until")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Text(targetDateText)
                     .font(.subheadline.bold())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(SleekBluePalette.darkBlueInk)
             }
         }
     }
@@ -571,7 +569,7 @@ private struct CreditCardView: View {
         HStack {
             Text("Est. Remaining at Fixed End:")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
             Spacer()
             Text(balloonText)
                 .font(.caption.bold())
@@ -697,7 +695,7 @@ private struct LoanEditorSheet: View {
                     Section("House Credit Monthly Budget Split") {
                         Text("Interest portion is mapped to House Expenses (rent/interest cost), and Principal / Tilgung portion is mapped to Investment (equity building) in Monthly Budget.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                 }
 
@@ -719,7 +717,7 @@ private struct LoanEditorSheet: View {
                             .keyboardType(.numberPad)
                         Text("Loan is paid off completely to €0 by the end of the duration.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     } else {
                         Picker("Fixed Interest Period", selection: $fixedInterestYears) {
                             ForEach(GermanCreditInstitutes.fixedRateOptions, id: \.self) { yrs in
@@ -728,7 +726,7 @@ private struct LoanEditorSheet: View {
                         }
                         Text("Interest rate is locked for \(fixedInterestYears) years; any remaining balance (Restschuld) is refinanced or paid off after that period.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                 }
 
