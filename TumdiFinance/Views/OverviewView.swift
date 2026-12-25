@@ -152,6 +152,7 @@ struct OverviewView: View {
                 glassTheme.ambientGlassGradient
                     .ignoresSafeArea()
             )
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Overview")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

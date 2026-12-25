@@ -99,3 +99,11 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   contrast, Monthly card corners, Retirement slider responsiveness,
   live EUR/INR updates, and N/A accuracy on unauthenticated
   fundamentals.
+
+- v38 Selection Inversion: Selected buttons, chips, and selection icons invert contrast (dark #040505 fill with warm cream #FCEEDE text/icon) so active selections like Retirement 'Base' remain crisp and readable.
+
+- v39 Header Button Contrast: Backed Profile, Currency, and toolbar action pills with an explicit solid white + warm cream (#FCEEDE) base and configured UIBarButtonItemAppearance so header controls never look faded or translucent over the dark bar.
+
+- v40 Build Fix: Removed invalid UIBarButtonItemStateAppearance.backgroundImageTintColor property in TumdiFinanceApp.swift so UIKit navigation bar button appearances compile cleanly.
+
+- v41 Profile Name Truncation: Truncates profile names longer than 4 characters to the first 4 letters + '...' in the top toolbar pill while preserving full tab titles (such as 'Overview') and keeping the full profile name in accessibility labels.

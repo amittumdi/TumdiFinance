@@ -156,6 +156,7 @@ struct IndicesView: View {
             .refreshable {
                 await marketService.refreshLiveQuotes()
             }
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Indices & ETCs")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -305,7 +306,13 @@ private struct IndexPickerSheet: View {
                 }
                 Spacer()
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? .blue : .secondary)
+                    .font(.body.weight(isSelected ? .bold : .regular))
+                    .foregroundStyle(isSelected ? SleekBluePalette.softSkyTint : SleekBluePalette.navyMutedInk)
+                    .padding(4)
+                    .background(
+                        isSelected ? SleekBluePalette.darkBlueInk : Color.clear,
+                        in: Circle()
+                    )
             }
         }
         .disabled(limitReached)

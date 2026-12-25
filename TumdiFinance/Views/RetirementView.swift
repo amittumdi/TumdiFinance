@@ -319,6 +319,7 @@ struct RetirementView: View {
                 .padding(.bottom, 28)
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Retirement Plan")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -430,21 +431,24 @@ struct RetirementView: View {
     @ViewBuilder
     private func presetButton(_ title: String, key: String, pre: Double, post: Double, inf: Double, resetStress: Bool = false) -> some View {
         let isSelected = (selectedPreset == key)
-        if isSelected {
-            Button(title) {
-                applyPreset(key, pre: pre, post: post, inf: inf, resetStress: resetStress)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(glassTheme.mainColor)
-            .font(.caption.weight(.semibold))
-        } else {
-            Button(title) {
-                applyPreset(key, pre: pre, post: post, inf: inf, resetStress: resetStress)
-            }
-            .buttonStyle(.bordered)
-            .tint(.secondary)
-            .font(.caption.weight(.semibold))
+        Button {
+            applyPreset(key, pre: pre, post: post, inf: inf, resetStress: resetStress)
+        } label: {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(isSelected ? SleekBluePalette.softSkyTint : SleekBluePalette.darkBlueInk)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    isSelected ? SleekBluePalette.darkBlueInk : SleekBluePalette.softSkyTint,
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(isSelected ? SleekBluePalette.darkBlueInk : SleekBluePalette.borderBlue, lineWidth: 1)
+                )
         }
+        .buttonStyle(.plain)
     }
 
     private var scenarioStressCard: some View {

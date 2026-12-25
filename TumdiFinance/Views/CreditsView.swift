@@ -128,6 +128,7 @@ struct CreditsView: View {
                 .padding(.bottom, 28)
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Credits (\(loans.count))")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -386,8 +387,9 @@ struct CreditsView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
+                    .foregroundStyle(SleekBluePalette.softSkyTint)
                     .buttonStyle(.borderedProminent)
-                    .tint(glassTheme.mainColor)
+                    .tint(SleekBluePalette.darkBlueInk)
                 }
                 .padding(18)
                 .glassPanel(theme: glassTheme, cornerRadius: 24)

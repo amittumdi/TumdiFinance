@@ -126,6 +126,7 @@ struct OnDeviceAIView: View {
                 .padding()
             }
             .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("On device AI")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

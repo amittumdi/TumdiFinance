@@ -147,6 +147,7 @@ struct ExpensesView: View {
                 .padding(.bottom, 28)
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Monthly Budget")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -951,16 +952,18 @@ private struct CategoryEditorSheet: View {
                             Button {
                                 selectedSymbol = sym
                             } label: {
+                                let activeFill = Color(hex: selectedHex) ?? SleekBluePalette.darkBlueInk
                                 Image(systemName: sym)
-                                    .font(.title3)
+                                    .font(.title3.weight(isSelected ? .bold : .regular))
+                                    .foregroundStyle(isSelected ? SleekBluePalette.softSkyTint : SleekBluePalette.darkBlueInk)
                                     .frame(width: 44, height: 44)
                                     .background(
-                                        isSelected ? (Color(hex: selectedHex) ?? .blue).opacity(0.2) : Color(.secondarySystemFill),
+                                        isSelected ? activeFill : SleekBluePalette.softSkyTint,
                                         in: RoundedRectangle(cornerRadius: 10)
                                     )
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 10)
-                                            .stroke(isSelected ? (Color(hex: selectedHex) ?? .blue) : .clear, lineWidth: 2)
+                                            .stroke(isSelected ? activeFill : SleekBluePalette.borderBlue, lineWidth: isSelected ? 2 : 1)
                                     )
                             }
                             .buttonStyle(.plain)

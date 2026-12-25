@@ -74,6 +74,7 @@ struct AnalysisAIView: View {
                 }
                 .padding()
             }
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Analysis AI")
             .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
             .refreshable { await loadAnalysisData() }
@@ -128,7 +129,7 @@ struct AnalysisAIView: View {
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.caption2)
-                                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                                        .foregroundStyle(isSelected ? SleekBluePalette.softSkyTint.opacity(0.9) : SleekBluePalette.navyMutedInk)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Remove \(ticker)")
@@ -136,8 +137,12 @@ struct AnalysisAIView: View {
                         }
                         .padding(.horizontal, 11)
                         .padding(.vertical, 7)
-                        .background(isSelected ? SleekBluePalette.royalBlue : Color(.tertiarySystemGroupedBackground))
-                        .foregroundStyle(isSelected ? Color.white : Color.primary)
+                        .background(isSelected ? SleekBluePalette.darkBlueInk : SleekBluePalette.softSkyTint)
+                        .foregroundStyle(isSelected ? SleekBluePalette.softSkyTint : SleekBluePalette.darkBlueInk)
+                        .overlay(
+                            Capsule()
+                                .stroke(isSelected ? SleekBluePalette.darkBlueInk : SleekBluePalette.borderBlue, lineWidth: 1)
+                        )
                         .clipShape(Capsule())
                     }
                 }

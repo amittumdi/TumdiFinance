@@ -960,19 +960,26 @@ struct CurrencyToggleButton: View {
             currencyRaw = (currency == .eur) ? AppCurrency.inr.rawValue : AppCurrency.eur.rawValue
         } label: {
             Text(currency.rawValue)
-                .font(.caption.weight(.bold))
+                .font(.caption.weight(.heavy))
                 .foregroundStyle(SleekBluePalette.darkBlueInk)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(SleekBluePalette.softSkyTint, in: Capsule())
+                .padding(.vertical, 6)
+                .background(
+                    ZStack {
+                        Capsule().fill(Color.white)
+                        Capsule().fill(SleekBluePalette.softSkyTint)
+                    }
+                )
+                .overlay(
+                    Capsule().stroke(SleekBluePalette.pureWhite.opacity(0.75), lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Currency: \(currency.rawValue). Tap to switch currency")
     }
 }
-
 // MARK: - Local JSON Backup / Restore DTOs
 enum LocalBackupManager {
     static func exportCSV(context: ModelContext, profileId: UUID) -> URL? {
@@ -1237,9 +1244,17 @@ struct ProfileToolbarButton: View {
         return profiles.first
     }
 
-    private var displayProfileName: String {
+    private var rawProfileName: String {
         let trimmed = activeProfile?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? "Profile" : trimmed
+    }
+
+    private var displayProfileName: String {
+        let name = rawProfileName
+        if name.count > 4 {
+            return String(name.prefix(4)) + "..."
+        }
+        return name
     }
 
     var body: some View {
@@ -1248,29 +1263,32 @@ struct ProfileToolbarButton: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.fill")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.bold))
                 Text(displayProfileName)
-                    .font(.caption.weight(.bold))
+                    .font(.caption.weight(.heavy))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(SleekBluePalette.darkBlueInk)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(SleekBluePalette.softSkyTint, in: Capsule())
+            .background(
+                ZStack {
+                    Capsule().fill(Color.white)
+                    Capsule().fill(SleekBluePalette.softSkyTint)
+                }
+            )
             .overlay(
-                Capsule()
-                    .stroke(SleekBluePalette.borderBlue, lineWidth: 1)
+                Capsule().stroke(SleekBluePalette.pureWhite.opacity(0.75), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Active profile: \(displayProfileName)")
+        .accessibilityLabel("Active profile: \(rawProfileName)")
         .sheet(isPresented: $showManager) {
             ProfileManagerSheet(activeProfileID: $activeProfileID)
         }
     }
 }
-
 struct ProfileManagerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -1636,10 +1654,14 @@ struct ToolbarIconPill: View {
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(SleekBluePalette.darkBlueInk)
                 .frame(width: 30, height: 30)
-                .background(SleekBluePalette.softSkyTint, in: Circle())
+                .background(
+                    ZStack {
+                        Circle().fill(Color.white)
+                        Circle().fill(SleekBluePalette.softSkyTint)
+                    }
+                )
                 .overlay(
-                    Circle()
-                        .stroke(SleekBluePalette.borderBlue, lineWidth: 1)
+                    Circle().stroke(SleekBluePalette.pureWhite.opacity(0.75), lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)

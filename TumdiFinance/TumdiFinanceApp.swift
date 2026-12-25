@@ -15,6 +15,11 @@ struct TumdiFinanceApp: App {
         navAppearance.backgroundColor = mpObsidian
         navAppearance.titleTextAttributes = [.foregroundColor: mpCream]
         navAppearance.largeTitleTextAttributes = [.foregroundColor: mpCream]
+        let barBtnAppearance = UIBarButtonItemAppearance(style: .plain)
+        barBtnAppearance.normal.titleTextAttributes = [.foregroundColor: mpCream]
+        navAppearance.buttonAppearance = barBtnAppearance
+        navAppearance.doneButtonAppearance = barBtnAppearance
+
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
         UINavigationBar.appearance().compactAppearance = navAppearance
