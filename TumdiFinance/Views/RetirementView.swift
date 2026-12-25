@@ -232,7 +232,7 @@ struct RetirementView: View {
                         metricRow(
                             title: lumpSumGapTodayEUR > 0 ? "Lump Sum Gap Today" : "Lump Sum Surplus Today",
                             value: MoneyFormatter.format(abs(lumpSumGapTodayEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                            color: lumpSumGapTodayEUR > 0 ? AppTheme.warmAmber : .green
+                            color: lumpSumGapTodayEUR > 0 ? AppTheme.warmAmber : SleekBluePalette.positiveGreen
                         )
 
                         Text("Compares lump sum needed today against liquid investments from Overview (ETFs, stocks, cash/gold). Excludes Pensions and Real Estate / House value.")
@@ -255,12 +255,12 @@ struct RetirementView: View {
                         metricRow(
                             title: "Your Current Monthly Investing",
                             value: MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                            color: .green
+                            color: SleekBluePalette.positiveGreen
                         )
                         metricRow(
                             title: monthlyGapEUR > 0 ? "Extra Needed / Month" : "Monthly Surplus",
                             value: MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                            color: monthlyGapEUR > 0 ? AppTheme.warmAmber : .green
+                            color: monthlyGapEUR > 0 ? AppTheme.warmAmber : SleekBluePalette.positiveGreen
                         )
                         Text("Includes strictly the sum of Monthly Investments (excludes House Credit principal).")
                             .font(.caption2)
@@ -523,7 +523,7 @@ struct RetirementView: View {
                 let deltaSign = monthlyDeltaVsPlanEUR >= 0 ? "+" : "-"
                 Text("Delta: \(deltaSign)\(MoneyFormatter.format(abs(monthlyDeltaVsPlanEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))/mo")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(monthlyDeltaVsPlanEUR > 0 ? AppTheme.warmAmber : Color(hex: "#34D399") ?? .green)
+                    .foregroundStyle(monthlyDeltaVsPlanEUR > 0 ? AppTheme.warmAmber : SleekBluePalette.positiveGreen)
                     .monospacedDigit()
             }
 

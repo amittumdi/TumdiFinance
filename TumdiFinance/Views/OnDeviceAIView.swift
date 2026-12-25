@@ -319,7 +319,7 @@ struct OnDeviceAIView: View {
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield.fill")
                     .font(.caption2)
-                    .foregroundStyle(Color(hex: "#10B981") ?? .green)
+                    .foregroundStyle(SleekBluePalette.positiveGreen)
                 Text(localAIEngine.aiStatusNote)
                     .font(.caption2)
                     .foregroundStyle(SleekBluePalette.navyMutedInk)

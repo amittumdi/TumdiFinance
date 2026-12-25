@@ -105,7 +105,7 @@ struct IndicesView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "arrow.up.to.line")
                                         .font(.caption2)
-                                        .foregroundStyle(.green)
+                                        .foregroundStyle(SleekBluePalette.positiveGreen)
                                     Text("52W High:")
                                         .font(.caption2)
                                         .foregroundStyle(SleekBluePalette.navyMutedInk)
@@ -213,7 +213,7 @@ struct ReturnBadge: View {
             if let v = value {
                 Text(String(format: "%+.1f%%", v))
                     .font(.caption2.bold())
-                    .foregroundStyle(v >= 0 ? .green : .red)
+                    .foregroundStyle(v >= 0 ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed)
             } else {
                 Text("N/A")
                     .font(.caption2.bold())

@@ -156,20 +156,17 @@ struct ExpensesView: View {
                     CurrencyToggleButton(currencyRaw: $currencyRaw)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 10) {
-                        Button {
-                            showAddCategory = true
-                        } label: {
-                            Image(systemName: "folder.badge.plus")
-                        }
-                        .accessibilityLabel("Add Category")
-
-                        Button {
-                            showAddExpense = true
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                        }
-                        .accessibilityLabel("Add Expense")
+                    HStack(spacing: 8) {
+                        ToolbarIconPill(
+                            systemImage: "folder.badge.plus",
+                            accessibilityLabel: "Add Category",
+                            action: { showAddCategory = true }
+                        )
+                        ToolbarIconPill(
+                            systemImage: "plus.circle.fill",
+                            accessibilityLabel: "Add Expense",
+                            action: { showAddExpense = true }
+                        )
                     }
                 }
             }
@@ -327,7 +324,7 @@ struct ExpensesView: View {
                         .foregroundStyle(glassTheme.heroSecondaryInk)
                     Text(MoneyFormatter.format(totalInflowEUR, currency: currency, eurToInr: marketService.eurInrRate))
                         .font(.title3.bold().rounded())
-                        .foregroundStyle(Color(hex: "#34D399") ?? .green)
+                        .foregroundStyle(SleekBluePalette.positiveGreen)
                         .monospacedDigit()
                         .minimumScaleFactor(0.8)
                         .lineLimit(1)
@@ -356,10 +353,14 @@ struct ExpensesView: View {
                 Spacer()
                 Text(MoneyFormatter.format(netCashflowEUR, currency: currency, eurToInr: marketService.eurInrRate))
                     .font(.subheadline.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background((isDeficit ? Color.red : Color.green).opacity(0.22), in: Capsule())
-                    .foregroundStyle(isDeficit ? (Color(hex: "#FCA5A5") ?? .red) : (Color(hex: "#6EE7B7") ?? .green))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background((isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen).opacity(0.14), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke((isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen).opacity(0.35), lineWidth: 1)
+                    )
+                    .foregroundStyle(isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
                     .monospacedDigit()
             }
 
@@ -497,7 +498,7 @@ struct ExpensesView: View {
             HStack {
                 Label("Monthly Inflow", systemImage: "arrow.down.left.circle.fill")
                     .font(.headline.bold())
-                    .foregroundStyle(.green)
+                    .foregroundStyle(SleekBluePalette.positiveGreen)
                 Spacer()
                 Button {
                     showAddIncome = true
@@ -506,8 +507,8 @@ struct ExpensesView: View {
                         .font(.caption.bold())
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.green.opacity(0.14), in: Capsule())
-                        .foregroundStyle(.green)
+                        .background(SleekBluePalette.positiveGreen.opacity(0.14), in: Capsule())
+                        .foregroundStyle(SleekBluePalette.positiveGreen)
                 }
             }
 
@@ -532,7 +533,7 @@ struct ExpensesView: View {
                             Spacer()
                             Text(MoneyFormatter.format(item.monthlyAmountEUR, currency: currency, eurToInr: marketService.eurInrRate))
                                 .font(.subheadline.bold())
-                                .foregroundStyle(.green)
+                                .foregroundStyle(SleekBluePalette.positiveGreen)
                                 .monospacedDigit()
                             Image(systemName: "pencil")
                                 .font(.caption)
@@ -583,8 +584,8 @@ struct ExpensesView: View {
                                 .font(.system(size: 8, weight: .black))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color.green.opacity(0.16), in: Capsule())
-                                .foregroundStyle(.green)
+                                .background(SleekBluePalette.positiveGreen.opacity(0.16), in: Capsule())
+                                .foregroundStyle(SleekBluePalette.positiveGreen)
                         }
                     }
                     Text("\(catItems.count) item\(catItems.count == 1 ? "" : "s")")
@@ -614,9 +615,9 @@ struct ExpensesView: View {
                     } label: {
                         Image(systemName: "trash")
                             .font(.caption.bold())
-                            .foregroundStyle(.red)
+                            .foregroundStyle(SleekBluePalette.negativeRed)
                             .padding(7)
-                            .background(Color.red.opacity(0.10), in: Circle())
+                            .background(SleekBluePalette.negativeRed.opacity(0.10), in: Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -627,7 +628,7 @@ struct ExpensesView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("House Credit Principal / Tilgung (Auto-Synced)")
                             .font(.caption.bold())
-                            .foregroundStyle(.green)
+                            .foregroundStyle(SleekBluePalette.positiveGreen)
                         Text("Principal portion from House Credit → Monthly Investments")
                             .font(.caption2)
                             .foregroundStyle(SleekBluePalette.navyMutedInk)
@@ -635,11 +636,11 @@ struct ExpensesView: View {
                     Spacer()
                     Text(MoneyFormatter.format(houseCreditPrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate))
                         .font(.caption.bold())
-                        .foregroundStyle(.green)
+                        .foregroundStyle(SleekBluePalette.positiveGreen)
                         .monospacedDigit()
                 }
                 .padding(10)
-                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .background(SleekBluePalette.positiveGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             } else if syncedExtra > 0 {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -780,7 +781,7 @@ private struct ExpenseEditorSheet: View {
                     LabeledContent("Counted in Monthly View (\(frequency.shortBadge))") {
                         Text(MoneyFormatter.format(previewMonthlyEUR, currency: currency, eurToInr: eurToInr))
                             .font(.headline.bold())
-                            .foregroundStyle(.green)
+                            .foregroundStyle(SleekBluePalette.positiveGreen)
                             .monospacedDigit()
                     }
                 }
@@ -803,7 +804,7 @@ private struct ExpenseEditorSheet: View {
                                     }
                                     Spacer()
                                     Image(systemName: "arrow.up.left.circle")
-                                        .foregroundStyle(.green)
+                                        .foregroundStyle(SleekBluePalette.positiveGreen)
                                 }
                             }
                         }

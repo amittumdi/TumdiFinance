@@ -130,8 +130,8 @@ struct OverviewView: View {
 
     private var cashflowChartData: [CashflowComparisonPoint] {
         [
-            CashflowComparisonPoint(label: "Monthly Inflow", amountEUR: totalIncomeEUR, color: .green),
-            CashflowComparisonPoint(label: "Monthly Outflow", amountEUR: totalOutflowEUR, color: totalOutflowEUR > totalIncomeEUR ? .red : AppTheme.slateBlue)
+            CashflowComparisonPoint(label: "Monthly Inflow", amountEUR: totalIncomeEUR, color: SleekBluePalette.positiveGreen),
+            CashflowComparisonPoint(label: "Monthly Outflow", amountEUR: totalOutflowEUR, color: totalOutflowEUR > totalIncomeEUR ? SleekBluePalette.negativeRed : AppTheme.slateBlue)
         ]
     }
 
@@ -254,7 +254,7 @@ struct OverviewView: View {
                     icon: "chart.line.uptrend.xyaxis.circle.fill",
                     label: "Invested / mo",
                     value: MoneyFormatter.format(investmentTotalEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                    accent: Color(hex: "#34D399") ?? .green
+                    accent: SleekBluePalette.positiveGreen
                 )
                 HeroMetricChip(
                     icon: "sparkles",
@@ -284,8 +284,8 @@ struct OverviewView: View {
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background((isDeficit ? Color.red : Color.green).opacity(0.14), in: Capsule())
-                    .foregroundStyle(isDeficit ? .red : .green)
+                    .background((isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen).opacity(0.14), in: Capsule())
+                    .foregroundStyle(isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
             }
 
             Chart(cashflowChartData) { item in
@@ -321,13 +321,13 @@ struct OverviewView: View {
                 let incFmt = MoneyFormatter.format(totalIncomeEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2)
                 Text("Inflow: \(incFmt)")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(SleekBluePalette.positiveGreen)
                     .monospacedDigit()
                 Spacer()
                 let outFmt = MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2)
                 Text("Outflow: \(outFmt)")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? .red : .primary)
+                    .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? SleekBluePalette.negativeRed : .primary)
                     .monospacedDigit()
             }
 
@@ -337,7 +337,7 @@ struct OverviewView: View {
                 Spacer()
                 Text(MoneyFormatter.format(netCashflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2))
                     .font(.subheadline.bold())
-                    .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? .red : .green)
+                    .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
                     .monospacedDigit()
             }
         }

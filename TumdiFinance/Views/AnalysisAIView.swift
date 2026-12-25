@@ -103,7 +103,7 @@ struct AnalysisAIView: View {
                         resetWatchlistToDefaults()
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(SleekBluePalette.negativeRed)
                 }
             }
 
@@ -388,13 +388,13 @@ struct AnalysisAIView: View {
                     GeometryReader { geo in
                         HStack(spacing: 2) {
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.green)
+                                .fill(SleekBluePalette.positiveGreen)
                                 .frame(width: max(4, geo.size.width * CGFloat(stats.buyPct) / 100))
                             RoundedRectangle(cornerRadius: 4)
                                 .fill(Color.orange)
                                 .frame(width: max(4, geo.size.width * CGFloat(stats.holdPct) / 100))
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.red)
+                                .fill(SleekBluePalette.negativeRed)
                                 .frame(width: max(4, geo.size.width * CGFloat(stats.sellPct) / 100))
                         }
                     }
@@ -403,7 +403,7 @@ struct AnalysisAIView: View {
                     HStack {
                         Label("Buy \(stats.buyPct)%", systemImage: "circle.fill")
                             .font(.caption.bold())
-                            .foregroundStyle(.green)
+                            .foregroundStyle(SleekBluePalette.positiveGreen)
                         Spacer()
                         Label("Hold \(stats.holdPct)%", systemImage: "circle.fill")
                             .font(.caption.bold())
@@ -411,7 +411,7 @@ struct AnalysisAIView: View {
                         Spacer()
                         Label("Sell \(stats.sellPct)%", systemImage: "circle.fill")
                             .font(.caption.bold())
-                            .foregroundStyle(.red)
+                            .foregroundStyle(SleekBluePalette.negativeRed)
                     }
                 }
 
@@ -428,9 +428,9 @@ struct AnalysisAIView: View {
                     Text("What Might Happen Next")
                         .font(.caption.bold())
                         .foregroundStyle(SleekBluePalette.navyMutedInk)
-                    scenarioRow(title: "Bull Case", text: stats.bullScenario, color: .green, icon: "arrow.up.right.circle.fill")
+                    scenarioRow(title: "Bull Case", text: stats.bullScenario, color: SleekBluePalette.positiveGreen, icon: "arrow.up.right.circle.fill")
                     scenarioRow(title: "Base Case", text: stats.baseScenario, color: .orange, icon: "arrow.right.circle.fill")
-                    scenarioRow(title: "Risk Case", text: stats.riskScenario, color: .red, icon: "arrow.down.right.circle.fill")
+                    scenarioRow(title: "Risk Case", text: stats.riskScenario, color: SleekBluePalette.negativeRed, icon: "arrow.down.right.circle.fill")
                 }
 
                 Text("Note: Signal percentages are generated from price trends, macro links, and news headlines—not guaranteed financial advice.")
@@ -681,7 +681,7 @@ struct AnalysisAIView: View {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: "plus.circle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.green)
+                                .foregroundStyle(SleekBluePalette.positiveGreen)
                                 .padding(.top, 1)
                             Text(item)
                                 .font(.caption)
@@ -872,7 +872,7 @@ struct AnalysisAIView: View {
                 .foregroundStyle(SleekBluePalette.navyMutedInk)
             Text(String(format: "%+.1f%%", pct))
                 .font(.caption.bold())
-                .foregroundStyle(pct >= 0 ? .green : .red)
+                .foregroundStyle(pct >= 0 ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed)
                 .monospacedDigit()
         }
         .frame(maxWidth: .infinity)

@@ -7,19 +7,23 @@ struct TumdiFinanceApp: App {
     let container: ModelContainer
 
     init() {
+        let mpCream = UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0) // #FCEEDE
+        let mpObsidian = UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0) // #040505
+
         let navAppearance = UINavigationBarAppearance()
         navAppearance.configureWithOpaqueBackground()
-        navAppearance.backgroundColor = UIColor(red: 0.36, green: 0.42, blue: 0.98, alpha: 1.0) // Aero Blue #5B6CF9
-        navAppearance.titleTextAttributes = [.foregroundColor: UIColor.white]
-        navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        navAppearance.backgroundColor = mpObsidian
+        navAppearance.titleTextAttributes = [.foregroundColor: mpCream]
+        navAppearance.largeTitleTextAttributes = [.foregroundColor: mpCream]
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
         UINavigationBar.appearance().compactAppearance = navAppearance
-        UINavigationBar.appearance().tintColor = .white
+        UINavigationBar.appearance().tintColor = mpCream
+        UIBarButtonItem.appearance().tintColor = mpCream
 
         let tabAppearance = UITabBarAppearance()
         tabAppearance.configureWithOpaqueBackground()
-        tabAppearance.backgroundColor = .white
+        tabAppearance.backgroundColor = UIColor(red: 1.00, green: 0.976, blue: 0.949, alpha: 1.0) // #FFF9F2
         UITabBar.appearance().standardAppearance = tabAppearance
         UITabBar.appearance().scrollEdgeAppearance = tabAppearance
 

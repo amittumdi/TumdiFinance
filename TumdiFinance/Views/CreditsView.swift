@@ -87,7 +87,7 @@ struct CreditsView: View {
                                         .foregroundStyle(glassTheme.heroSecondaryInk)
                                     Text(MoneyFormatter.format(totalHousePrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate))
                                         .font(.caption.bold())
-                                        .foregroundStyle(Color(hex: "#34D399") ?? .green)
+                                        .foregroundStyle(SleekBluePalette.positiveGreen)
                                         .monospacedDigit()
                                 }
                             }
@@ -320,7 +320,7 @@ struct CreditsView: View {
                             x: .value("Month", pt.month),
                             y: .value("Balance", pt.acceleratedBalance)
                         )
-                        .foregroundStyle(Color(hex: "#34D399") ?? .green)
+                        .foregroundStyle(SleekBluePalette.positiveGreen)
                         .lineStyle(StrokeStyle(lineWidth: 2.5))
 
                         if let basePt = baseSim.points.first(where: { $0.month == pt.month }) {
@@ -341,7 +341,7 @@ struct CreditsView: View {
                                 .foregroundStyle(SleekBluePalette.navyMutedInk)
                             Text(MoneyFormatter.format(interestSaved, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
                                 .font(.subheadline.bold())
-                                .foregroundStyle(Color(hex: "#34D399") ?? .green)
+                                .foregroundStyle(SleekBluePalette.positiveGreen)
                                 .monospacedDigit()
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -484,7 +484,7 @@ private struct CreditCardView: View {
     }
 
     private var badgesRow: some View {
-        let statusColor: Color = loan.isFullyAmortizing ? .green : AppTheme.warmAmber
+        let statusColor: Color = loan.isFullyAmortizing ? SleekBluePalette.positiveGreen : AppTheme.warmAmber
         return HStack(spacing: 6) {
             Label(loan.purpose.shortLabel, systemImage: loan.isHouseCredit ? "house.fill" : "creditcard.fill")
                 .font(.caption2.weight(.bold))
@@ -524,7 +524,7 @@ private struct CreditCardView: View {
                     .foregroundStyle(SleekBluePalette.navyMutedInk)
                 Text(principalText)
                     .font(.caption.bold())
-                    .foregroundStyle(.green)
+                    .foregroundStyle(SleekBluePalette.positiveGreen)
                     .monospacedDigit()
             }
         }
@@ -579,7 +579,7 @@ private struct CreditCardView: View {
     }
 
     private var amortizationChart: some View {
-        let lineColor: Color = loan.isFullyAmortizing ? .green : AppTheme.warmAmber
+        let lineColor: Color = loan.isFullyAmortizing ? SleekBluePalette.positiveGreen : AppTheme.warmAmber
         return Chart(loan.amortizationSchedule) { row in
             LineMark(
                 x: .value("Date", row.date),

@@ -813,13 +813,13 @@ extension Color {
 
 // MARK: - Modern Fintech Theme Palette (Slate-Blue & Warm-Amber)
 enum AppTheme {
-    static let slateBlue = Color(hex: "#6C9ADA") ?? .blue
-    static let warmAmber = Color(hex: "#E19E44") ?? .orange
-    static let espresso = Color(hex: "#1E1B1A") ?? .primary
+    static let slateBlue = Color(hex: "#121212") ?? .primary
+    static let warmAmber = Color(hex: "#C89B6E") ?? .orange
+    static let espresso = Color(hex: "#040505") ?? .primary
     static let bronze = Color(hex: "#946B4E") ?? .brown
-    static let iceGray = Color(hex: "#D7DCE3") ?? Color(.systemGroupedBackground)
-    static let mistBlue = Color(hex: "#B9C4D2") ?? Color(.secondarySystemFill)
-    static let coolMuted = Color(hex: "#969BA1") ?? .secondary
+    static let iceGray = Color(hex: "#FCEEDE") ?? Color(.systemGroupedBackground)
+    static let mistBlue = Color(hex: "#E8D7C3") ?? Color(.secondarySystemFill)
+    static let coolMuted = Color(hex: "#5C5650") ?? .secondary
 }
 
 // MARK: - Merchant & Provider Logo Badge Catalog
@@ -961,14 +961,14 @@ struct CurrencyToggleButton: View {
         } label: {
             Text(currency.rawValue)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(SleekBluePalette.darkBlueInk)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 5)
+                .background(SleekBluePalette.softSkyTint, in: Capsule())
         }
-        .buttonStyle(.borderedProminent)
-        .tint(AppTheme.slateBlue.opacity(0.18))
+        .buttonStyle(.plain)
         .accessibilityLabel("Currency: \(currency.rawValue). Tap to switch currency")
     }
 }
@@ -1053,21 +1053,21 @@ enum LocalBackupManager {
 }
 
 
-// MARK: - Sleek White & Blue Theme Engine (Dark Blue Ink, Light-Only)
+// MARK: - MP Logo Theme Engine (Warm Cream #FCEEDE + Obsidian Charcoal #040505, Light-Only)
 struct GlassTabSpec {
     let index: Int
     let title: String
     let mainHex: String
     let gradientBgHex: String
 
-    // Pure White & Shades of Blue across all tabs
+    // Derived directly from MP Logo (#FCEEDE cream tile + #040505 charcoal tile)
     static let all: [GlassTabSpec] = [
-        .init(index: 0, title: "Overview",    mainHex: "#5B6CF9", gradientBgHex: "#EBEEFF"),
-        .init(index: 1, title: "Monthly",     mainHex: "#4F63F5", gradientBgHex: "#F5F7FF"),
-        .init(index: 2, title: "Indices",     mainHex: "#4059F0", gradientBgHex: "#EBEEFF"),
-        .init(index: 3, title: "Analysis AI", mainHex: "#5B6CF9", gradientBgHex: "#F5F7FF"),
-        .init(index: 4, title: "Retire",      mainHex: "#4F63F5", gradientBgHex: "#EBEEFF"),
-        .init(index: 5, title: "Credits",     mainHex: "#364CE0", gradientBgHex: "#F5F7FF")
+        .init(index: 0, title: "Overview",    mainHex: "#040505", gradientBgHex: "#FCEEDE"),
+        .init(index: 1, title: "Monthly",     mainHex: "#121212", gradientBgHex: "#FFF9F2"),
+        .init(index: 2, title: "Indices",     mainHex: "#040505", gradientBgHex: "#FCEEDE"),
+        .init(index: 3, title: "Analysis AI", mainHex: "#121212", gradientBgHex: "#FFF9F2"),
+        .init(index: 4, title: "Retire",      mainHex: "#040505", gradientBgHex: "#FCEEDE"),
+        .init(index: 5, title: "Credits",     mainHex: "#121212", gradientBgHex: "#FFF9F2")
     ]
 
     static func spec(forTab index: Int) -> GlassTabSpec {
@@ -1076,15 +1076,17 @@ struct GlassTabSpec {
 }
 
 enum SleekBluePalette {
-    // Inspired by crisp modern Fintech (Aero White & Electric/Periwinkle Blue)
+    // Palette matched to the MP Logo: Warm Cream (#FCEEDE), Pure White (#FFFFFF), and Obsidian Ink (#040505)
     static let pureWhite = Color.white
-    static let crispIceBlue = Color(red: 0.96, green: 0.97, blue: 1.0)       // #F5F7FF
-    static let softSkyTint = Color(red: 0.92, green: 0.94, blue: 1.0)        // #EBEEFF
-    static let borderBlue = Color(red: 0.84, green: 0.87, blue: 0.98)        // #D6DEFA
-    static let royalBlue = Color(red: 0.36, green: 0.42, blue: 0.98)         // #5B6CF9 (Aero Fintech Blue)
-    static let azureBlue = Color(red: 0.25, green: 0.35, blue: 0.94)         // #4059F0
-    static let darkBlueInk = Color(red: 0.04, green: 0.11, blue: 0.30)       // #0B1B4D (High-contrast Dark Blue)
-    static let navyMutedInk = Color(red: 0.26, green: 0.32, blue: 0.48)      // #42527A (Readable secondary Dark Blue)
+    static let crispIceBlue = Color(red: 1.00, green: 0.976, blue: 0.949)     // #FFF9F2 (Soft Cream Inset)
+    static let softSkyTint = Color(red: 0.988, green: 0.933, blue: 0.871)     // #FCEEDE (MP Logo Cream)
+    static let borderBlue = Color(red: 0.910, green: 0.843, blue: 0.765)      // #E8D7C3 (Warm Cream Border)
+    static let royalBlue = Color(red: 0.016, green: 0.020, blue: 0.020)      // #040505 (MP Logo Charcoal/Black)
+    static let azureBlue = Color(red: 0.118, green: 0.118, blue: 0.125)      // #1E1E20 (Deep Charcoal Accent)
+    static let darkBlueInk = Color(red: 0.016, green: 0.020, blue: 0.020)    // #040505 (Primary Logo Ink)
+    static let navyMutedInk = Color(red: 0.361, green: 0.337, blue: 0.314)   // #5C5650 (Warm Charcoal Muted Ink)
+    static let positiveGreen = Color(red: 48.0/255.0, green: 153.0/255.0, blue: 115.0/255.0) // #309973 (Unified Darker Green)
+    static let negativeRed = Color(red: 185.0/255.0, green: 28.0/255.0, blue: 28.0/255.0)    // #B91C1C (Unified Darker Red)
 }
 
 struct GlassThemeEngine {
@@ -1235,20 +1237,34 @@ struct ProfileToolbarButton: View {
         return profiles.first
     }
 
+    private var displayProfileName: String {
+        let trimmed = activeProfile?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Profile" : trimmed
+    }
+
     var body: some View {
         Button {
             showManager = true
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "person.circle.fill")
-                Text(activeProfile?.name.isEmpty == false ? (activeProfile?.name ?? "Profile") : "Profile")
-                    .font(.caption.weight(.semibold))
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                Text(displayProfileName)
+                    .font(.caption.weight(.bold))
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.primary.opacity(0.08), in: Capsule())
+            .foregroundStyle(SleekBluePalette.darkBlueInk)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(SleekBluePalette.softSkyTint, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(SleekBluePalette.borderBlue, lineWidth: 1)
+            )
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Active profile: \(displayProfileName)")
         .sheet(isPresented: $showManager) {
             ProfileManagerSheet(activeProfileID: $activeProfileID)
         }
@@ -1606,5 +1622,27 @@ struct SwipeToDeleteContainer<Content: View>: View {
         } message: {
             Text("Delete \"\(entryTitle)\"? This cannot be undone.")
         }
+    }
+}
+
+struct ToolbarIconPill: View {
+    let systemImage: String
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(SleekBluePalette.darkBlueInk)
+                .frame(width: 30, height: 30)
+                .background(SleekBluePalette.softSkyTint, in: Circle())
+                .overlay(
+                    Circle()
+                        .stroke(SleekBluePalette.borderBlue, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
     }
 }
