@@ -318,11 +318,11 @@ struct AnalysisAIView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    // MARK: - 3A. Performance & Buy / Hold / Sell Outlook (Beginner-Friendly)
+    // MARK: - 3A. Performance & Trend Signal Distribution Outlook (Beginner-Friendly)
     private var performanceAndBuyHoldSellCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Outlook & Buy / Hold / Sell", systemImage: "gauge.with.dots.needle.67percent")
+                Label("Outlook & Trend Signal Distribution", systemImage: "gauge.with.dots.needle.67percent")
                     .font(.headline)
                 Spacer()
                 if let stats = buyHoldSell {
@@ -388,7 +388,7 @@ struct AnalysisAIView: View {
             }
 
             if let stats = buyHoldSell {
-                // Stacked Buy / Hold / Sell Bar
+                // Stacked Trend Signal Distribution Bar
                 VStack(alignment: .leading, spacing: 6) {
                     GeometryReader { geo in
                         HStack(spacing: 2) {
@@ -442,7 +442,7 @@ struct AnalysisAIView: View {
                     .font(.caption2)
                     .foregroundStyle(SleekBluePalette.navyMutedInk)
             } else {
-                Text(isLoading ? "Calculating Buy / Hold / Sell outlook…" : "Pull down to refresh outlook.")
+                Text(isLoading ? "Calculating Trend Signal Distribution outlook…" : "Pull down to refresh outlook.")
                     .font(.caption)
                     .foregroundStyle(SleekBluePalette.navyMutedInk)
             }
@@ -581,7 +581,7 @@ struct AnalysisAIView: View {
 
             if let dive = deepDiveReport, let fund = fundamentalReport {
                 HStack(spacing: 8) {
-                    scorePill("Fund. Quality", "\(fund.earningsQualityScore)/100")
+                    scorePill("Price Trend Score", "\(fund.earningsQualityScore)/100")
                     scorePill("Macro Resil.", "\(fund.macroResilienceScore)/100")
                     scorePill("Policy Shield", "\(fund.policyExposureScore)/100")
                 }
@@ -994,8 +994,8 @@ struct AnalysisAIView: View {
     }
 
     private func verdictColor(_ verdict: String) -> Color {
-        if verdict.contains("Buy") { return .green }
-        if verdict.contains("Sell") || verdict.contains("Caution") || verdict.contains("Reduce") { return .red }
+        if verdict.contains("Uptrend") { return .green }
+        if verdict.contains("Downtrend") || verdict.contains("Caution") || verdict.contains("Reduce") { return .red }
         return .orange
     }
 

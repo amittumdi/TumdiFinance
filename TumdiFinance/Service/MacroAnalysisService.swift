@@ -1,6 +1,6 @@
 import Foundation
 
-struct MacroHistoricalCandle: Identifiable, Codable, Sendable {
+nonisolated struct MacroHistoricalCandle: Identifiable, Codable, Sendable {
     let id: UUID
     let date: Date
     let close: Double
@@ -25,7 +25,7 @@ struct MacroHistoricalCandle: Identifiable, Codable, Sendable {
     }
 }
 
-struct MacroTimelineEvent: Identifiable, Codable, Sendable {
+nonisolated struct MacroTimelineEvent: Identifiable, Codable, Sendable {
     let id: UUID
     let date: Date
     let title: String
@@ -58,7 +58,7 @@ struct YahooSearchResult: Identifiable, Hashable, Sendable {
     let quoteType: String
 }
 
-struct WatchNewsItem: Identifiable, Codable, Sendable {
+nonisolated struct WatchNewsItem: Identifiable, Codable, Sendable {
     let id: UUID
     let title: String
     let url: String
@@ -311,7 +311,7 @@ actor MacroAnalysisService {
     }
 }
 
-enum MacroCorrelationEngine {
+nonisolated enum MacroCorrelationEngine {
     static func classifyCatalyst(title: String) -> (String, [String]) {
         let lower = title.lowercased()
         if lower.contains("tariff") || lower.contains("sanction") || lower.contains("export ban") {
@@ -408,7 +408,7 @@ enum MacroCorrelationEngine {
         let mom12W = momentumPercent(candles: targetCandles, lookback: 12)
         let rateCorr = correlations.first(where: { $0.driverSymbol == "^TNX" })?.coefficient ?? 0
         let oilCorr = correlations.first(where: { $0.driverSymbol == "CL=F" })?.coefficient ?? 0
-        let goldCorr = correlations.first(where: { $0.driverSymbol == "GC=F" })?.coefficient ?? 0
+        let _ = correlations.first(where: { $0.driverSymbol == "GC=F" })?.coefficient ?? 0
 
         func link(_ symbol: String) -> String {
             correlations.first(where: { $0.driverSymbol == symbol }).map { String(format: "%+.2f", $0.coefficient) } ?? "N/A"
@@ -491,7 +491,7 @@ enum MacroCorrelationEngine {
 }
 
 
-// MARK: - Plain-English Stock/Index Outlook & Buy / Hold / Sell Models
+// MARK: - Plain-English Stock/Index Outlook & Trend Signal Distribution Models
 struct PerformanceSnapshot: Sendable {
     let return1M: Double
     let return3M: Double
@@ -511,7 +511,7 @@ struct BuyHoldSellStats: Sendable {
     let buyPct: Int
     let holdPct: Int
     let sellPct: Int
-    let verdict: String // "Buy", "Hold", "Caution / Sell"
+    let verdict: String // "Uptrend", "Neutral", "Caution / Sell"
     let summary: String
     let bullScenario: String
     let baseScenario: String
@@ -1048,7 +1048,7 @@ extension MacroCorrelationEngine {
             ? "Over a 5–10Y+ horizon, fundamental cash-flow durability and policy stability carry primary weight."
             : "Over a 3–12M horizon, valuation stretch and near-term policy/rate catalysts can drive sharp swings."
 
-        let summary = "\(ticker) (\(tickerType)) screens as \(valuationStance.lowercased()) with Fundamental Quality \(earningsQualityScore)/100 and Macro Resilience \(macroResilienceScore)/100. \(horizonNote)"
+        let summary = "\(ticker) (\(tickerType)) screens as \(valuationStance.lowercased()) with Price Trend Score \(earningsQualityScore)/100 and Macro Resilience \(macroResilienceScore)/100. \(horizonNote)"
 
         return FundamentalAnalysisReport(
             tickerType: tickerType,
@@ -1062,7 +1062,7 @@ extension MacroCorrelationEngine {
         )
     }
 
-    // Refined horizon-aware Buy / Hold / Sell incorporating Technical + Fundamental + Macro/Policy
+    // Refined horizon-aware Trend Signal Distribution incorporating Technical + Fundamental + Macro/Policy
     static func buildComprehensiveBuyHoldSellStats(
         ticker: String,
         perf: PerformanceSnapshot?,

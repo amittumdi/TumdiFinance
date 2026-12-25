@@ -18,7 +18,6 @@ struct TumdiFinanceApp: App {
         let barBtnAppearance = UIBarButtonItemAppearance(style: .plain)
         barBtnAppearance.normal.titleTextAttributes = [.foregroundColor: mpCream]
         navAppearance.buttonAppearance = barBtnAppearance
-        navAppearance.doneButtonAppearance = barBtnAppearance
 
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
@@ -73,8 +72,7 @@ struct TumdiFinanceApp: App {
         WindowGroup {
             if let container {
                 ContentView()
-                    .preferredColorScheme(.light)
-                    .tint(SleekBluePalette.royalBlue)
+                        .tint(SleekBluePalette.royalBlue)
                     .foregroundStyle(SleekBluePalette.darkBlueInk)
                     .modelContainer(container)
             } else {

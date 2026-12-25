@@ -1034,83 +1034,8 @@ struct CurrencyToggleButton: View {
     }
 }
 // MARK: - Local JSON Backup / Restore DTOs
-enum LocalBackupManager {
-    static func exportCSV(context: ModelContext, profileId: UUID) -> URL? {
-        let pillars = ((try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []).filter { $0.profileId == profileId }
-        let loans = ((try? context.fetch(FetchDescriptor<LoanItem>())) ?? []).filter { $0.profileId == profileId }
-        let incomes = ((try? context.fetch(FetchDescriptor<IncomeItem>())) ?? []).filter { $0.profileId == profileId }
-        let expenses = ((try? context.fetch(FetchDescriptor<ExpenseItem>())) ?? []).filter { $0.profileId == profileId }
-        let snapshots = ((try? context.fetch(FetchDescriptor<NetWorthSnapshot>())) ?? []).filter { $0.profileId == profileId }.sorted { $0.recordedAt < $1.recordedAt }
+// CSV export (FR-08) and Net Worth snapshot UI (FR-02) removed per v47 scope.
 
-        func esc(_ s: String) -> String {
-            "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-        }
-
-        var lines: [String] = []
-        lines.append("Section,Title,Category_or_Group,Amount_EUR,Secondary_EUR,Date_or_Note")
-
-        for p in pillars {
-            lines.append([
-                "Wealth",
-                esc(p.name),
-                esc(p.category),
-                String(format: "%.2f", p.currentValueEUR),
-                String(format: "%.2f", p.projected2030EUR),
-                esc(p.taxBucket)
-            ].joined(separator: ","))
-        }
-
-        for l in loans {
-            lines.append([
-                "Credit",
-                esc(l.name),
-                esc(l.instituteName),
-                String(format: "%.2f", l.currentRemainingBalanceEUR),
-                String(format: "%.2f", l.monthlyEMI_EUR),
-                esc(l.repaymentTypeBadge)
-            ].joined(separator: ","))
-        }
-
-        for inc in incomes {
-            lines.append([
-                "Income",
-                esc(inc.title),
-                esc(inc.sourceGroup),
-                String(format: "%.2f", inc.monthlyAmountEUR),
-                "0.00",
-                esc("Monthly Inflow")
-            ].joined(separator: ","))
-        }
-
-        for exp in expenses {
-            lines.append([
-                "Expense",
-                esc(exp.title),
-                esc(exp.categoryNameSnapshot),
-                String(format: "%.2f", exp.monthlyNormalizedAmountEUR),
-                String(format: "%.2f", exp.monthlyAmountEUR),
-                esc(exp.frequency.rawValue)
-            ].joined(separator: ","))
-        }
-
-        let df = ISO8601DateFormatter()
-        for snap in snapshots {
-            lines.append([
-                "NetWorthSnapshot",
-                esc(snap.label),
-                "Net Worth",
-                String(format: "%.2f", snap.netWorthEUR),
-                String(format: "%.2f", snap.grossWealthEUR),
-                esc(df.string(from: snap.recordedAt))
-            ].joined(separator: ","))
-        }
-
-        let csvString = lines.joined(separator: "\n")
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("TumdiFinance_Export.csv")
-        try? csvString.data(using: .utf8)?.write(to: tempURL, options: .atomic)
-        return tempURL
-    }
-}
 
 
 // MARK: - MP Logo Theme Engine (Warm Cream #FCEEDE + Obsidian Charcoal #040505, Light-Only)
@@ -1136,17 +1061,55 @@ struct GlassTabSpec {
 }
 
 enum SleekBluePalette {
-    // Palette matched to the MP Logo: Warm Cream (#FCEEDE), Pure White (#FFFFFF), and Obsidian Ink (#040505)
-    static let pureWhite = Color.white
-    static let crispIceBlue = Color(red: 1.00, green: 0.976, blue: 0.949)     // #FFF9F2 (Soft Cream Inset)
-    static let softSkyTint = Color(red: 0.988, green: 0.933, blue: 0.871)     // #FCEEDE (MP Logo Cream)
-    static let borderBlue = Color(red: 0.910, green: 0.843, blue: 0.765)      // #E8D7C3 (Warm Cream Border)
-    static let royalBlue = Color(red: 0.016, green: 0.020, blue: 0.020)      // #040505 (MP Logo Charcoal/Black)
-    static let azureBlue = Color(red: 0.118, green: 0.118, blue: 0.125)      // #1E1E20 (Deep Charcoal Accent)
-    static let darkBlueInk = Color(red: 0.016, green: 0.020, blue: 0.020)    // #040505 (Primary Logo Ink)
-    static let navyMutedInk = Color(red: 0.361, green: 0.337, blue: 0.314)   // #5C5650 (Warm Charcoal Muted Ink)
-    static let positiveGreen = Color(red: 48.0/255.0, green: 153.0/255.0, blue: 115.0/255.0) // #309973 (Unified Darker Green)
-    static let negativeRed = Color(red: 185.0/255.0, green: 28.0/255.0, blue: 28.0/255.0)    // #B91C1C (Unified Darker Red)
+    // Adaptive Light & Dark Palette matched to MoneyPsychology:
+    // Light: Warm Cream (#FCEEDE / #FFF9F2), Pure White (#FFFFFF), Obsidian Ink (#040505)
+    // Dark:  Deep Charcoal (#141416 / #1E1E22), Warm Cream Ink (#FCEEDE), Muted Sand (#B9B0A6)
+    static func adaptive(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { trait in
+            trait.userInterfaceStyle == .dark ? dark : light
+        })
+    }
+
+    static let pureWhite = adaptive(
+        light: UIColor.white,
+        dark: UIColor(red: 0.110, green: 0.110, blue: 0.122, alpha: 1.0) // #1C1C1F Card Surface
+    )
+    static let crispIceBlue = adaptive(
+        light: UIColor(red: 1.00, green: 0.976, blue: 0.949, alpha: 1.0), // #FFF9F2
+        dark: UIColor(red: 0.145, green: 0.145, blue: 0.160, alpha: 1.0) // #252529 Inset Surface
+    )
+    static let softSkyTint = adaptive(
+        light: UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0), // #FCEEDE
+        dark: UIColor(red: 0.180, green: 0.173, blue: 0.165, alpha: 1.0)  // #2E2C2A Pill Surface
+    )
+    static let borderBlue = adaptive(
+        light: UIColor(red: 0.910, green: 0.843, blue: 0.765, alpha: 1.0), // #E8D7C3
+        dark: UIColor(red: 0.255, green: 0.243, blue: 0.228, alpha: 1.0)  // #413E3A Border
+    )
+    static let royalBlue = adaptive(
+        light: UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0), // #040505
+        dark: UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0)  // #FCEEDE
+    )
+    static let azureBlue = adaptive(
+        light: UIColor(red: 0.118, green: 0.118, blue: 0.125, alpha: 1.0), // #1E1E20
+        dark: UIColor(red: 0.910, green: 0.843, blue: 0.765, alpha: 1.0)  // #E8D7C3
+    )
+    static let darkBlueInk = adaptive(
+        light: UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0), // #040505
+        dark: UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0)  // #FCEEDE
+    )
+    static let navyMutedInk = adaptive(
+        light: UIColor(red: 0.361, green: 0.337, blue: 0.314, alpha: 1.0), // #5C5650
+        dark: UIColor(red: 0.725, green: 0.690, blue: 0.651, alpha: 1.0)  // #B9B0A6
+    )
+    static let positiveGreen = adaptive(
+        light: UIColor(red: 48.0/255.0, green: 153.0/255.0, blue: 115.0/255.0, alpha: 1.0), // #309973
+        dark: UIColor(red: 74.0/255.0, green: 201.0/255.0, blue: 155.0/255.0, alpha: 1.0)   // #4AC99B
+    )
+    static let negativeRed = adaptive(
+        light: UIColor(red: 185.0/255.0, green: 28.0/255.0, blue: 28.0/255.0, alpha: 1.0), // #B91C1C
+        dark: UIColor(red: 248.0/255.0, green: 113.0/255.0, blue: 113.0/255.0, alpha: 1.0)  // #F87171
+    )
 }
 
 struct GlassThemeEngine {

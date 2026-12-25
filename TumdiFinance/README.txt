@@ -134,3 +134,21 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * Missing 1Y, 2Y and correlation values are no longer shown as zero.
   * Warning shown when switching to INR without a live EUR/INR rate.
   * Daily data for price, 52-week, YTD and 1Y; monthly data for long-term CAGRs (cache reset once).
+
+- v47 Updates:
+  * Removed FR-02 Net Worth snapshot/trend chart and FR-08 CSV export.
+  * Fixed display name target to "MoneyPsychology".
+  * Renamed "Fund. Quality" / "Fundamental Quality" to "Price Trend Score" and softened Buy/Hold/Sell wording to Trend Signals.
+  * Reduced bottom navigation to 5 tabs: Home, Budget, Markets, Plan, and More.
+  * Added Face ID lock (SecurityManager.swift), Hide Balances toggle, adaptive Light/Dark mode (SleekBluePalette), and OnboardingView with optional "Try with sample data".
+  * Added App Store Privacy Manifest (PrivacyInfo.xcprivacy).
+  * Added shared FinancialTotalsService.swift as single source of truth for budget totals and Annuity Due retirement math.
+  * Added starter XCTest suite in TumdiFinanceTests/TumdiFinanceTests.swift.
+
+- v48 Build Cleanup: Removed deprecated doneButtonAppearance assignment on iOS 26+ and marked liveRefreshInterval nonisolated for Swift 6.
+
+- v49 Build Fix: Fixed FinancialTotalsService reduce(into:) and LoanItem property names (currentRemainingBalanceEUR, activeMonthlyEMI_EUR), and resolved Swift 6 actor-isolation / unused-variable warnings in MacroAnalysisService.swift.
+
+- v50 Build Fix: Updated FinancialTotalsService.computeMonthlySummary to use IncomeItem.monthlyAmountEUR.
+
+- v51 Build Fix: Marked MacroTimelineEvent nonisolated and restored r1M binding used in peerMomentumEst inside MacroAnalysisService.swift.

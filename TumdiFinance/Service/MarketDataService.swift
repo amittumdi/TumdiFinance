@@ -141,7 +141,7 @@ final class MarketDataService: ObservableObject {
     private let cacheKeyFX = "TumdiFinance_CachedFX_v15"
     private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v14"
 
-    static let liveRefreshInterval: TimeInterval = 900
+    nonisolated static let liveRefreshInterval: TimeInterval = 900
 
     private static let fastSession: URLSession = {
         let cfg = URLSessionConfiguration.default
