@@ -85,11 +85,10 @@ struct ExpensesView: View {
     }
 
     private func extraSyncedAmountEUR(for category: CategoryDefinition) -> Double {
-        if category.isInvestmentCategory {
+        if category.id == CategoryDefinition.investmentSyncTarget(in: categories) {
             return houseCreditPrincipalEUR
         }
-        let lower = category.name.lowercased()
-        if lower.contains("house") || lower.contains("home") || lower.contains("housing") {
+        if category.id == CategoryDefinition.houseSyncTarget(in: categories) {
             return houseCreditInterestEUR
         }
         return 0
@@ -482,7 +481,7 @@ struct ExpensesView: View {
                             .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
                     Spacer()
-                    Text(MoneyFormatter.format(loan.monthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
+                    Text(MoneyFormatter.format(loan.activeMonthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
                         .font(.subheadline.bold())
                         .monospacedDigit()
                 }
@@ -624,7 +623,7 @@ struct ExpensesView: View {
                 }
             }
 
-            if cat.isInvestmentCategory && houseCreditPrincipalEUR > 0 {
+            if cat.id == CategoryDefinition.investmentSyncTarget(in: categories) && houseCreditPrincipalEUR > 0 {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("House Credit Principal / Tilgung (Auto-Synced)")
@@ -731,8 +730,7 @@ private struct ExpenseEditorSheet: View {
     }
 
     private var parsedEnteredEUR: Double {
-        let cleaned = amountText.replacingOccurrences(of: ",", with: ".")
-        guard let parsed = Double(cleaned), parsed.isFinite, parsed >= 0 else { return 0 }
+        guard let parsed = AmountParser.parse(amountText) else { return 0 }
         return currency == .eur ? parsed : (eurToInr > 0 ? parsed / eurToInr : parsed)
     }
 
@@ -819,13 +817,13 @@ private struct ExpenseEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let cleaned = amountText.replacingOccurrences(of: ",", with: ".")
-                        if let parsed = Double(cleaned), !title.trimmingCharacters(in: .whitespaces).isEmpty, let cat = currentCategory {
+                        if let parsed = AmountParser.parse(amountText), !title.trimmingCharacters(in: .whitespaces).isEmpty, let cat = currentCategory {
                             let eurVal = currency == .eur ? parsed : (eurToInr > 0 ? parsed / eurToInr : parsed)
                             onSave(title.trimmingCharacters(in: .whitespaces), eurVal, cat, frequency, note)
                             dismiss()
                         }
                     }
+                    .disabled(AmountParser.parse(amountText) == nil || title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -882,13 +880,13 @@ private struct IncomeEditorSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let cleaned = amountText.replacingOccurrences(of: ",", with: ".")
-                        if let parsed = Double(cleaned), !title.trimmingCharacters(in: .whitespaces).isEmpty {
+                        if let parsed = AmountParser.parse(amountText), !title.trimmingCharacters(in: .whitespaces).isEmpty {
                             let eurVal = currency == .eur ? parsed : (eurToInr > 0 ? parsed / eurToInr : parsed)
                             onSave(title.trimmingCharacters(in: .whitespaces), sourceGroup, eurVal)
                             dismiss()
                         }
                     }
+                    .disabled(AmountParser.parse(amountText) == nil || title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

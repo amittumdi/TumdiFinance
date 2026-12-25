@@ -28,7 +28,7 @@ struct CreditsView: View {
     private var sampleLoanCount: Int { loans.filter { $0.isSampleData }.count }
 
     private var currency: AppCurrency { AppCurrency(rawValue: currencyRaw) ?? .eur }
-    private var totalMonthlyEMI_EUR: Double { loans.reduce(0) { $0 + $1.monthlyEMI_EUR } }
+    private var totalMonthlyEMI_EUR: Double { loans.reduce(0) { $0 + $1.activeMonthlyEMI_EUR } }
     private var totalRemainingEUR: Double { loans.reduce(0) { $0 + $1.currentRemainingBalanceEUR } }
     private var totalHouseInterestEUR: Double { loans.reduce(0) { $0 + $1.houseExpenseAllocationEUR } }
     private var totalHousePrincipalEUR: Double { loans.reduce(0) { $0 + $1.investmentAllocationEUR } }
@@ -219,15 +219,19 @@ struct CreditsView: View {
     private func simulateSchedule(loan: LoanItem, extraAnnual: Double, refiRate: Double) -> (points: [SimPoint], months: Int, totalInterest: Double, endingBalance: Double) {
         var baseBal = loan.currentRemainingBalanceEUR
         var accBal = loan.currentRemainingBalanceEUR
-        let maxMonths = loan.isFullyAmortizing ? max(loan.durationMonths, 1) : max(loan.fixedInterestYears * 12, 1)
-        let fixedMonths = loan.isFullyAmortizing ? maxMonths : max(loan.fixedInterestYears * 12, 1)
+        let elapsed = max(0, Calendar.current.dateComponents([.month], from: loan.startDate, to: .now).month ?? 0)
+        let fixedMonths = loan.isFullyAmortizing ? Int.max : max(loan.fixedInterestYears * 12 - elapsed, 0)
+        let remainingTerm = loan.durationMonths - elapsed
+        // Fixed-rate loans run past the fixed period, until paid off (capped at 50 years).
+        let maxMonths = loan.isFullyAmortizing && remainingTerm > 0 ? remainingTerm : 600
         var points: [SimPoint] = []
         var accInterestSum = 0.0
         var monthsTaken = 0
+        var balanceAtFixedEnd = accBal
 
-        let step = max(1, maxMonths / 24)
+        let step = maxMonths > 360 ? 12 : max(1, maxMonths / 24)
         for m in 1...maxMonths {
-            let activeRate = (!loan.isFullyAmortizing && m > fixedMonths) ? (refiRate / 100.0) : loan.annualInterestRate
+            let activeRate = m > fixedMonths ? (refiRate / 100.0) : loan.annualInterestRate
             let r = activeRate / 12.0
 
             if baseBal > 0.01 {
@@ -241,18 +245,21 @@ struct CreditsView: View {
                 let aInt = accBal * r
                 accInterestSum += aInt
                 var aPrin = min(accBal, max(loan.monthlyEMI_EUR - aInt, 0))
-                if extraAnnual > 0 && m % 12 == 0 {
+                if extraAnnual > 0 && (elapsed + m) % 12 == 0 {
                     let bonus = min(max(0, accBal - aPrin), extraAnnual)
                     aPrin += bonus
                 }
                 accBal = max(0, accBal - aPrin)
             }
 
-            if m == 1 || m % step == 0 || m == maxMonths {
+            if m == fixedMonths { balanceAtFixedEnd = accBal }
+            let done = baseBal <= 0.01 && accBal <= 0.01
+            if m == 1 || m % step == 0 || m == maxMonths || done {
                 points.append(SimPoint(month: m, baselineBalance: baseBal, acceleratedBalance: accBal))
             }
+            if done { break }
         }
-        return (points, monthsTaken, accInterestSum, accBal)
+        return (points, monthsTaken, accInterestSum, loan.isFullyAmortizing ? accBal : balanceAtFixedEnd)
     }
 
     private var sondertilgungSimulatorCard: some View {
@@ -750,9 +757,9 @@ private struct LoanEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let pRaw = Double(principalStr.replacingOccurrences(of: ",", with: "."))
+                        let pRaw = AmountParser.parse(principalStr)
                         let rRaw = Double(ratePctStr.replacingOccurrences(of: ",", with: "."))
-                        let emiRaw = Double(emiStr.replacingOccurrences(of: ",", with: "."))
+                        let emiRaw = AmountParser.parse(emiStr)
                         let trimmedName = name.trimmingCharacters(in: .whitespaces)
 
                         if let p = pRaw, let r = rRaw, let emi = emiRaw, !trimmedName.isEmpty {
@@ -773,6 +780,7 @@ private struct LoanEditorSheet: View {
                             dismiss()
                         }
                     }
+                    .disabled(AmountParser.parse(principalStr) == nil || AmountParser.parse(emiStr) == nil || Double(ratePctStr.replacingOccurrences(of: ",", with: ".")) == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

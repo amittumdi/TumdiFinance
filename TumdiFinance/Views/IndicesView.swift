@@ -22,7 +22,7 @@ struct IndicesView: View {
                             Label("Live FX: 1 EUR = INR", systemImage: "arrow.left.arrow.right")
                                 .font(.subheadline.weight(.medium))
                             Spacer()
-                            Text(String(format: "₹%.2f", marketService.eurInrRate))
+                            Text(marketService.hasLiveFX ? String(format: "₹%.2f", marketService.eurInrRate) : "N/A")
                                 .font(.headline.bold())
                                 .monospacedDigit()
                         }
@@ -130,7 +130,7 @@ struct IndicesView: View {
 
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                                 ReturnBadge(label: "YTD", value: idx.ytdReturnPct)
-                                ReturnBadge(label: "1Y", value: idx.currentPrice > 0 ? idx.oneYearReturnPct : nil)
+                                ReturnBadge(label: "1Y", value: idx.oneYearReturnPct)
                                 ReturnBadge(label: "5Y", value: idx.cagr5Y)
                                 ReturnBadge(label: "10Y", value: idx.cagr10Y)
                                 ReturnBadge(label: "15Y", value: idx.cagr15Y)
@@ -154,7 +154,7 @@ struct IndicesView: View {
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
             .refreshable {
-                await marketService.refreshLiveQuotes()
+                await marketService.refreshLiveQuotes(force: true)
             }
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Indices & ETCs")
@@ -175,7 +175,7 @@ struct IndicesView: View {
                         ProgressView()
                     } else {
                         Button {
-                            Task { await marketService.refreshLiveQuotes() }
+                            Task { await marketService.refreshLiveQuotes(force: true) }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }

@@ -115,3 +115,22 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v44 Stable Tab Tint: Configured static UITabBarAppearance at startup and drove active tab tint via SwiftUI .tint(...) in ContentView without mutating global UIKit appearance objects on every tab switch.
 
 - v45 Two-Color Tab Lens & Faster Launch: Unified active tab lens/icon styling to the MP obsidian (#040505) and warm cream (#FFF9F2/#FCEEDE) palette instead of multi-colored per-tab tints, and yielded 250ms on initial launch task so the first frame appears immediately.
+
+- v46 Bug Fixes (compiles; runtime testing pending):
+  Data safety
+  * A store that fails to open is no longer deleted; a recovery screen is shown.
+  * Profile deletion asks for confirmation and also removes net worth snapshots.
+  * Sample data is seeded on first run only (adding a new profile still loads the sample plan).
+  Money input and calculations
+  * Amounts such as 1.000, 1.234,56 and 1,00,000 are parsed correctly; Save is disabled for invalid input.
+  * Paid-off loans no longer count in the budget; underpaid loans keep their remaining balance.
+  * Overview, Monthly and On-device AI total loan payments the same way; mortgage amounts count once.
+  * Payoff simulator allows for months already paid; the refinance-rate slider now has an effect.
+  * Retirement Age slider guarded against an empty range.
+  Market data
+  * Newly added indices load immediately; manual and pull-to-refresh always fetch.
+  * "Last Refresh" updates only when index data arrives.
+  * 2Y return uses two years of data.
+  * Missing 1Y, 2Y and correlation values are no longer shown as zero.
+  * Warning shown when switching to INR without a live EUR/INR rate.
+  * Daily data for price, 52-week, YTD and 1Y; monthly data for long-term CAGRs (cache reset once).

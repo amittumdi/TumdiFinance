@@ -56,7 +56,7 @@ struct OnDeviceAIView: View {
 
     private var totalOutflowEUR: Double {
         let expenseSum = profileExpenses.reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
-        let loanSum = profileLoans.reduce(0) { $0 + $1.monthlyEMI_EUR }
+        let loanSum = profileLoans.reduce(0) { $0 + $1.standardEMIAllocationEUR + $1.houseExpenseAllocationEUR + $1.investmentAllocationEUR }
         return expenseSum + loanSum
     }
 
@@ -92,7 +92,7 @@ struct OnDeviceAIView: View {
 
     private var aiContextSnapshot: LocalFinancialContextSnapshot {
         let activeName = profiles.first(where: { $0.id == currentProfileId })?.name ?? "Active Profile"
-        let highestLoan = profileLoans.max(by: { $0.annualInterestRate < $1.annualInterestRate })
+        let highestLoan = profileLoans.filter { $0.currentRemainingBalanceEUR > 0.01 }.max(by: { $0.annualInterestRate < $1.annualInterestRate })
         let sortedSnaps = allSnapshots.filter { $0.profileId == currentProfileId }.sorted { $0.recordedAt < $1.recordedAt }
         let snapDelta: Double? = {
             guard sortedSnaps.count >= 2 else { return nil }

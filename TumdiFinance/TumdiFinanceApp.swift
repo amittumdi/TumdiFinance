@@ -4,7 +4,7 @@ import SwiftData
 
 @main
 struct TumdiFinanceApp: App {
-    let container: ModelContainer
+    let container: ModelContainer?
 
     init() {
         let mpCream = UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0) // #FCEEDE
@@ -63,45 +63,31 @@ struct TumdiFinanceApp: App {
             LaunchDummySeedData.populateIfNeeded(context: modelContainer.mainContext)
             container = modelContainer
         } catch {
-            // If an existing local store fails lightweight migration (e.g., after schema changes),
-            // reset the local Application Support store files and recreate cleanly.
-            Self.resetLocalSwiftDataStore()
-            do {
-                let freshContainer = try ModelContainer(for: schema, configurations: [config])
-                LaunchDummySeedData.populateIfNeeded(context: freshContainer.mainContext)
-                container = freshContainer
-            } catch {
-                fatalError("Could not create local-only ModelContainer even after store reset: \(error)")
-            }
-        }
-    }
-
-    private static func resetLocalSwiftDataStore() {
-        let fm = FileManager.default
-        guard let appSupportURL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return
-        }
-        let candidates = [
-            appSupportURL.appendingPathComponent("TumdiFinanceLocalStore.store"),
-            appSupportURL.appendingPathComponent("default.store")
-        ]
-        for baseURL in candidates {
-            for suffix in ["", "-shm", "-wal"] {
-                let target = URL(fileURLWithPath: baseURL.path + suffix)
-                if fm.fileExists(atPath: target.path) {
-                    try? fm.removeItem(at: target)
-                }
-            }
+            // Never delete user data automatically: keep the store on disk and show a recovery screen.
+            print("Could not open local store: \(error)")
+            container = nil
         }
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .preferredColorScheme(.light)
-                .tint(SleekBluePalette.royalBlue)
-                .foregroundStyle(SleekBluePalette.darkBlueInk)
+            if let container {
+                ContentView()
+                    .preferredColorScheme(.light)
+                    .tint(SleekBluePalette.royalBlue)
+                    .foregroundStyle(SleekBluePalette.darkBlueInk)
+                    .modelContainer(container)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "externaldrive.badge.exclamationmark")
+                        .font(.largeTitle)
+                    Text("Your data could not be opened")
+                        .font(.headline)
+                    Text("Nothing has been deleted. Close the app and try again, or install the latest update. Deleting the app will erase your data.")
+                        .multilineTextAlignment(.center)
+                }
+                .padding(32)
+            }
         }
-        .modelContainer(container)
     }
 }

@@ -327,9 +327,9 @@ enum MacroCorrelationEngine {
         }
     }
 
-    static func pearsonCorrelation(seriesA: [Double], seriesB: [Double]) -> Double {
+    static func pearsonCorrelation(seriesA: [Double], seriesB: [Double]) -> Double? {
         let n = min(seriesA.count, seriesB.count)
-        guard n > 5 else { return 0 }
+        guard n > 5 else { return nil }
         let a = Array(seriesA.suffix(n))
         let b = Array(seriesB.suffix(n))
 
@@ -349,7 +349,7 @@ enum MacroCorrelationEngine {
             denB += db * db
         }
         let den = sqrt(denA * denB)
-        return den > 0 ? num / den : 0
+        return den > 0 ? num / den : nil
     }
 
     static func momentumPercent(candles: [MacroHistoricalCandle], lookback: Int = 12) -> Double {
@@ -410,10 +410,11 @@ enum MacroCorrelationEngine {
         let oilCorr = correlations.first(where: { $0.driverSymbol == "CL=F" })?.coefficient ?? 0
         let goldCorr = correlations.first(where: { $0.driverSymbol == "GC=F" })?.coefficient ?? 0
 
-        let macroOverview = String(
-            format: "%@ shows %+.1f%% 12W momentum. Yield link (^TNX) is %+.2f, oil link (CL=F) is %+.2f, and gold hedge link (GC=F) is %+.2f.",
-            selectedTicker, mom12W, rateCorr, oilCorr, goldCorr
-        )
+        func link(_ symbol: String) -> String {
+            correlations.first(where: { $0.driverSymbol == symbol }).map { String(format: "%+.2f", $0.coefficient) } ?? "N/A"
+        }
+        let momentum = targetCandles.count > 12 ? String(format: "%+.1f%%", mom12W) : "N/A"
+        let macroOverview = "\(selectedTicker) shows \(momentum) 12W momentum. Yield link (^TNX) is \(link("^TNX")), oil link (CL=F) is \(link("CL=F")), and gold hedge link (GC=F) is \(link("GC=F"))."
 
         var tagCounts: [String: Int] = [:]
         for item in news {
@@ -495,7 +496,7 @@ struct PerformanceSnapshot: Sendable {
     let return1M: Double
     let return3M: Double
     let return1Y: Double
-    let return2Y: Double
+    let return2Y: Double?
     let week52Low: Double
     let week52High: Double
     let currentPrice: Double
@@ -570,7 +571,7 @@ extension MacroCorrelationEngine {
             return1M: ret(weeksAgo: 4),
             return3M: ret(weeksAgo: 12),
             return1Y: ret(weeksAgo: 52),
-            return2Y: ret(weeksAgo: candles.count - 1),
+            return2Y: candles.count > 104 ? ret(weeksAgo: 104) : nil,
             week52Low: low52,
             week52High: high52,
             currentPrice: last

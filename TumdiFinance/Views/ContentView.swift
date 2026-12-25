@@ -6,6 +6,7 @@ struct ContentView: View {
     @AppStorage("activeProfileID") private var activeProfileID: String = ""
     @StateObject private var marketService = MarketDataService()
     @State private var selectedTab: Int = 0
+    @State private var showFXWarning = false
 
     private var activeTabColor: Color {
         DynamicTabBarStyle.palette(forTab: selectedTab).selectedColor
@@ -42,6 +43,14 @@ struct ContentView: View {
                 .tag(6)
         }
         .tint(activeTabColor)
+        .onChange(of: currencyRaw) { _, new in
+            if new == AppCurrency.inr.rawValue && !marketService.hasLiveFX { showFXWarning = true }
+        }
+        .alert("Live EUR/INR rate unavailable", isPresented: $showFXWarning) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("INR amounts use a placeholder rate of 98.50 until a live rate loads.")
+        }
         .task {
             // Yield briefly so the first UI frame renders immediately on launch before network sync
             try? await Task.sleep(nanoseconds: 250_000_000)

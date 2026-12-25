@@ -107,7 +107,7 @@ struct RetirementView: View {
         if abs(r - g) < 0.0001 {
             return firstYearCF * n / (1 + r)
         }
-        return firstYearCF * (1 - pow((1 + g) / (1 + r), n)) / (r - g)
+        return firstYearCF * (1 - pow((1 + g) / (1 + r), n)) / (r - g) * (1 + r)
     }
 
     private var corpusNeededToday: Double {
@@ -298,7 +298,7 @@ struct RetirementView: View {
                         SliderRow(
                             label: "Retirement Age",
                             value: $retirementAge,
-                            range: Double(fixedCurrentAge)...maxRetirementAge,
+                            range: Double(fixedCurrentAge)...max(maxRetirementAge, Double(fixedCurrentAge) + 1),
                             step: 1,
                             unit: "yrs"
                         )

@@ -24,7 +24,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
     var high52W: Double?
     var low52W: Double?
     var ytdReturnPct: Double?
-    var oneYearReturnPct: Double
+    var oneYearReturnPct: Double?
     var cagr5Y: Double?
     var cagr10Y: Double?
     var cagr15Y: Double?
@@ -41,7 +41,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         high52W: Double? = nil,
         low52W: Double? = nil,
         ytdReturnPct: Double? = nil,
-        oneYearReturnPct: Double = 0,
+        oneYearReturnPct: Double? = nil,
         cagr5Y: Double? = nil,
         cagr10Y: Double? = nil,
         cagr15Y: Double? = nil,
@@ -80,7 +80,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         high52W = try container.decodeIfPresent(Double.self, forKey: .high52W)
         low52W = try container.decodeIfPresent(Double.self, forKey: .low52W)
         ytdReturnPct = try container.decodeIfPresent(Double.self, forKey: .ytdReturnPct)
-        oneYearReturnPct = try container.decodeIfPresent(Double.self, forKey: .oneYearReturnPct) ?? 0
+        oneYearReturnPct = try container.decodeIfPresent(Double.self, forKey: .oneYearReturnPct)
         cagr5Y = try container.decodeIfPresent(Double.self, forKey: .cagr5Y)
         cagr10Y = try container.decodeIfPresent(Double.self, forKey: .cagr10Y)
         cagr15Y = try container.decodeIfPresent(Double.self, forKey: .cagr15Y)
@@ -133,11 +133,12 @@ final class MarketDataService: ObservableObject {
     @Published var indices: [WorldIndexSnapshot] = []
     @Published var eurInrRate: Double = 98.50
     @Published var isLoading = false
+    @Published private(set) var hasLiveFX = false
     @Published var lastUpdated: Date?
 
-    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v14"
+    private let cacheKeyIndices = "TumdiFinance_CachedIndices_v15"
     private let cacheKeySelected = "TumdiFinance_SelectedSymbols_v14"
-    private let cacheKeyFX = "TumdiFinance_CachedFX_v14"
+    private let cacheKeyFX = "TumdiFinance_CachedFX_v15"
     private let cacheKeyUpdated = "TumdiFinance_CachedUpdated_v14"
 
     static let liveRefreshInterval: TimeInterval = 900
@@ -177,7 +178,10 @@ final class MarketDataService: ObservableObject {
             self.indices = decoded
         }
         let savedFX = defaults.double(forKey: cacheKeyFX)
-        if savedFX > 0 { self.eurInrRate = savedFX }
+        if savedFX > 0 {
+            self.eurInrRate = savedFX
+            self.hasLiveFX = true
+        }
         if let ts = defaults.object(forKey: cacheKeyUpdated) as? Date {
             self.lastUpdated = ts
         }
@@ -189,7 +193,7 @@ final class MarketDataService: ObservableObject {
         if let encoded = try? JSONEncoder().encode(indices) {
             defaults.set(encoded, forKey: cacheKeyIndices)
         }
-        defaults.set(eurInrRate, forKey: cacheKeyFX)
+        if hasLiveFX { defaults.set(eurInrRate, forKey: cacheKeyFX) }
         if let updated = lastUpdated {
             defaults.set(updated, forKey: cacheKeyUpdated)
         }
@@ -200,7 +204,7 @@ final class MarketDataService: ObservableObject {
         syncIndicesWithSelection()
         saveCache()
         Task {
-            await refreshLiveQuotes()
+            await refreshLiveQuotes(force: true)
         }
     }
 
@@ -230,45 +234,54 @@ final class MarketDataService: ObservableObject {
            let latestFX = fxSeries.regularMarketPrice ?? fxSeries.points.last?.close,
            latestFX.isFinite, latestFX > 0 {
             self.eurInrRate = latestFX
+            self.hasLiveFX = true
         }
-        lastLiveRefreshAt = Date()
 
         syncIndicesWithSelection()
         let symbolsToFetch = indices.map { $0.symbol }
-        let fetchedBySymbol = await withTaskGroup(of: (String, HistorySeries?).self, returning: [String: HistorySeries].self) { group in
+        // Daily bars for price, 52-week, YTD and 1Y; monthly bars for the long-horizon CAGRs.
+        let fetchedBySymbol = await withTaskGroup(of: (String, HistorySeries?, HistorySeries?).self, returning: [String: (daily: HistorySeries, long: HistorySeries?)].self) { group in
             for sym in symbolsToFetch {
                 group.addTask {
-                    let history = await self.fetchDailyHistory(symbol: sym, range: "max")
-                    return (sym, history)
+                    async let daily = self.fetchDailyHistory(symbol: sym, range: "2y")
+                    async let long = self.fetchDailyHistory(symbol: sym, range: "max", interval: "1mo")
+                    return await (sym, daily, long)
                 }
             }
-            var map: [String: HistorySeries] = [:]
-            for await (sym, history) in group {
-                if let history, !history.points.isEmpty {
-                    map[sym] = history
+            var map: [String: (daily: HistorySeries, long: HistorySeries?)] = [:]
+            for await (sym, daily, long) in group {
+                if let daily, !daily.points.isEmpty {
+                    map[sym] = (daily, long)
                 }
             }
             return map
         }
         for idx in indices.indices {
             let sym = indices[idx].symbol
-            if let history = fetchedBySymbol[sym], !history.points.isEmpty {
-                let latestPrice = history.regularMarketPrice ?? history.points.last!.close
-                let range52 = compute52WRange(points: history.points, endPrice: latestPrice)
+            guard let fetched = fetchedBySymbol[sym] else { continue }
+            let history = fetched.daily
+            let latestPrice = history.regularMarketPrice ?? history.points.last!.close
+            let range52 = compute52WRange(points: history.points, endPrice: latestPrice)
 
-                indices[idx].currentPrice = latestPrice
-                indices[idx].high52W = range52.high
-                indices[idx].low52W = range52.low
-                indices[idx].ytdReturnPct = computeYTD(points: history.points, endPrice: latestPrice)
-                indices[idx].oneYearReturnPct = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 1) ?? 0
-                indices[idx].cagr5Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 5)
-                indices[idx].cagr10Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 10)
-                indices[idx].cagr15Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 15)
-                indices[idx].cagr20Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 20)
-                indices[idx].cagr30Y = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 30)
+            indices[idx].currentPrice = latestPrice
+            indices[idx].high52W = range52.high
+            indices[idx].low52W = range52.low
+            indices[idx].ytdReturnPct = computeYTD(points: history.points, endPrice: latestPrice)
+            indices[idx].oneYearReturnPct = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 1)
+            if let long = fetched.long {
+                // A monthly bar is stamped at the start of its month but holds the month-end close.
+                let points = long.points.map { PricePoint(timestamp: min($0.timestamp + 30 * 86400, Date().timeIntervalSince1970), close: $0.close) }
+                indices[idx].cagr5Y = computeDynamicCAGR(points: points, endPrice: latestPrice, years: 5)
+                indices[idx].cagr10Y = computeDynamicCAGR(points: points, endPrice: latestPrice, years: 10)
+                indices[idx].cagr15Y = computeDynamicCAGR(points: points, endPrice: latestPrice, years: 15)
+                indices[idx].cagr20Y = computeDynamicCAGR(points: points, endPrice: latestPrice, years: 20)
+                indices[idx].cagr30Y = computeDynamicCAGR(points: points, endPrice: latestPrice, years: 30)
             }
         }
-        lastUpdated = Date()
+        if !fetchedBySymbol.isEmpty {
+            lastUpdated = Date()
+            lastLiveRefreshAt = Date()
+        }
         saveCache()
     }
 
@@ -282,9 +295,9 @@ final class MarketDataService: ObservableObject {
         let points: [PricePoint]
     }
 
-    private func fetchDailyHistory(symbol: String, range: String) async -> HistorySeries? {
+    private func fetchDailyHistory(symbol: String, range: String, interval: String = "1d") async -> HistorySeries? {
         let encoded = symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol
-        guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)?interval=1d&range=\(range)") else {
+        guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)?interval=\(interval)&range=\(range)") else {
             return nil
         }
 

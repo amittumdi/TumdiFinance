@@ -69,30 +69,9 @@ struct OverviewView: View {
         houseCredits.reduce(0) { $0 + $1.investmentAllocationEUR }
     }
 
-    private func syncedExtraEUR(for category: CategoryDefinition) -> Double {
-        if category.isInvestmentCategory {
-            return houseCreditPrincipalEUR
-        }
-        let lower = category.name.lowercased()
-        if lower.contains("house") || lower.contains("home") || lower.contains("housing") {
-            return houseCreditInterestEUR
-        }
-        return 0
-    }
-
-    private func categoryTotalEUR(_ category: CategoryDefinition) -> Double {
-        let base = expenses
-            .filter { $0.categoryId == category.id }
-            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
-        return base + syncedExtraEUR(for: category)
-    }
-
-    private var totalExpenseCategoriesEUR: Double {
-        categories.reduce(0) { $0 + categoryTotalEUR($1) }
-    }
-
     private var totalOutflowEUR: Double {
-        totalExpenseCategoriesEUR + nonHouseCreditEMIsEUR
+        expenses.reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
+            + nonHouseCreditEMIsEUR + houseCreditInterestEUR + houseCreditPrincipalEUR
     }
 
     private var netCashflowEUR: Double {
@@ -100,9 +79,10 @@ struct OverviewView: View {
     }
 
     private var investmentTotalEUR: Double {
-        categories
-            .filter { $0.isInvestmentCategory }
-            .reduce(0) { $0 + categoryTotalEUR($1) }
+        let ids = Set(categories.filter { $0.isInvestmentCategory }.map(\.id))
+        return expenses
+            .filter { ids.contains($0.categoryId) }
+            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR } + houseCreditPrincipalEUR
     }
 
     private var savingsRatePct: Double {
@@ -686,16 +666,15 @@ private struct WealthPillarEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let cleanedCur = currentValueStr.replacingOccurrences(of: ",", with: ".")
-                        let cleanedProj = projected2030Str.replacingOccurrences(of: ",", with: ".")
                         let trimmedName = name.trimmingCharacters(in: .whitespaces)
-                        if let cur = Double(cleanedCur), !trimmedName.isEmpty {
+                        if let cur = AmountParser.parse(currentValueStr), !trimmedName.isEmpty {
                             let divisor = (currency == .eur || eurToInr <= 0) ? 1.0 : eurToInr
-                            let proj = Double(cleanedProj) ?? 0
+                            let proj = AmountParser.parse(projected2030Str) ?? 0
                             onSave(trimmedName, category, cur / divisor, proj / divisor)
                             dismiss()
                         }
                     }
+                    .disabled(AmountParser.parse(currentValueStr) == nil || (!projected2030Str.isEmpty && AmountParser.parse(projected2030Str) == nil) || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

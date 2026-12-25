@@ -36,6 +36,36 @@ struct MoneyFormatter {
     }
 }
 
+// MARK: - Amount Input
+/// Parses money typed as 1000, 1.000, 1,000, 1.234,56, 1,234.56 or 1,00,000.
+enum AmountParser {
+    static func parse(_ text: String) -> Double? {
+        var s = text.filter { !$0.isWhitespace && !"€₹'’".contains($0) }
+        guard !s.isEmpty, s.allSatisfy({ "0123456789.,".contains($0) }) else { return nil }
+        let dot = s.lastIndex(of: ".")
+        let comma = s.lastIndex(of: ",")
+        var decimalMark: Character? = nil
+        if let d = dot, let c = comma {
+            decimalMark = d > c ? "." : ","
+        } else if dot != nil || comma != nil {
+            let mark: Character = dot != nil ? "." : ","
+            let parts = s.split(separator: mark, omittingEmptySubsequences: false)
+            // One separator followed by exactly three digits means thousands.
+            let isGrouping = parts.count > 2 ||
+                (parts[1].count == 3 && (1...3).contains(parts[0].count) && parts[0] != "0")
+            if !isGrouping { decimalMark = mark }
+        }
+        if let mark = decimalMark {
+            guard s.filter({ $0 == mark }).count == 1 else { return nil }
+            s.removeAll { ($0 == "." || $0 == ",") && $0 != mark }
+            s = s.replacingOccurrences(of: ",", with: ".")
+        } else {
+            s.removeAll { $0 == "." || $0 == "," }
+        }
+        return Double(s)
+    }
+}
+
 // MARK: - Expense Billing / Occurrence Frequency
 enum ExpenseFrequency: String, CaseIterable, Identifiable, Codable {
     case monthly = "Monthly"
@@ -188,6 +218,17 @@ final class CategoryDefinition {
         self.colorHex = colorHex
         self.isInvestmentCategory = isInvestmentCategory
         self.sortOrder = sortOrder
+    }
+
+    static func investmentSyncTarget(in categories: [CategoryDefinition]) -> UUID? {
+        categories.first(where: { $0.isInvestmentCategory })?.id
+    }
+
+    static func houseSyncTarget(in categories: [CategoryDefinition]) -> UUID? {
+        let others = categories.filter { !$0.isInvestmentCategory }
+        let exact = others.first { $0.name.lowercased().contains("house expense") }
+        let related = others.first { c in ["house", "home", "housing"].contains { c.name.lowercased().contains($0) } }
+        return (exact ?? related ?? others.first)?.id
     }
 
     var swiftUIColor: Color {
@@ -349,12 +390,12 @@ final class LoanItem {
     /// Current monthly interest portion (Zinsanteil) for the active month
     var currentMonthlyInterestEUR: Double {
         let monthlyRate = annualInterestRate / 12.0
-        return min(monthlyEMI_EUR, currentRemainingBalanceEUR * monthlyRate)
+        return min(activeMonthlyEMI_EUR, currentRemainingBalanceEUR * monthlyRate)
     }
 
     /// Current monthly principal / amortization portion (Tilgungsanteil)
     var currentMonthlyPrincipalEUR: Double {
-        max(0, monthlyEMI_EUR - currentMonthlyInterestEUR)
+        min(max(0, activeMonthlyEMI_EUR - currentMonthlyInterestEUR), currentRemainingBalanceEUR)
     }
 
     /// For House Credits: Interest counts as House Expense (rent/interest cost); Principal counts as Monthly Investment (equity buildup)
@@ -368,7 +409,12 @@ final class LoanItem {
 
     /// For Non-House Credits: Full EMI counts toward Credits EMI in Monthly Budget
     var standardEMIAllocationEUR: Double {
-        isHouseCredit ? 0 : monthlyEMI_EUR
+        isHouseCredit ? 0 : activeMonthlyEMI_EUR
+    }
+
+    /// The instalment still being paid: zero once the loan is paid off.
+    var activeMonthlyEMI_EUR: Double {
+        currentRemainingBalanceEUR > 0.01 ? monthlyEMI_EUR : 0
     }
 
     var endDate: Date {
@@ -447,7 +493,9 @@ final class LoanItem {
         if monthsElapsed == 0 { return principalEUR }
         let schedule = amortizationSchedule
         if monthsElapsed >= schedule.count {
-            return isFullyAmortizing ? 0 : (schedule.last?.remainingBalance ?? 0)
+            let last = schedule.last?.remainingBalance ?? principalEUR
+            // A small rounding remainder is settled with the final instalment.
+            return isFullyAmortizing && last <= monthlyEMI_EUR ? 0 : last
         }
         return schedule[monthsElapsed - 1].remainingBalance
     }
@@ -585,6 +633,7 @@ enum LaunchDummySeedData {
     static func populateIfNeeded(context: ModelContext) {
         var existingProfiles = (try? context.fetch(FetchDescriptor<UserProfile>())) ?? []
         let primaryProfile: UserProfile
+        var createdFirstProfile = false
         if let first = existingProfiles.first {
             primaryProfile = first
         } else {
@@ -592,6 +641,7 @@ enum LaunchDummySeedData {
             context.insert(created)
             existingProfiles = [created]
             primaryProfile = created
+            createdFirstProfile = true
         }
 
         if let allCats = try? context.fetch(FetchDescriptor<CategoryDefinition>()) {
@@ -613,9 +663,11 @@ enum LaunchDummySeedData {
             for p in allPillars where p.profileId == unownedID { p.profileId = primaryProfile.id }
         }
 
-        for profile in existingProfiles {
-            ensureSampleDataIfEmpty(for: profile.id, context: context)
+        let seededKey = "TumdiFinance_DidSeedSample"
+        if createdFirstProfile && !UserDefaults.standard.bool(forKey: seededKey) {
+            ensureSampleDataIfEmpty(for: primaryProfile.id, context: context)
         }
+        UserDefaults.standard.set(true, forKey: seededKey)
 
         try? context.save()
     }
@@ -775,6 +827,7 @@ enum LaunchDummySeedData {
         ((try? context.fetch(FetchDescriptor<CategoryDefinition>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
         ((try? context.fetch(FetchDescriptor<LoanItem>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
         ((try? context.fetch(FetchDescriptor<WealthPillar>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
+        ((try? context.fetch(FetchDescriptor<NetWorthSnapshot>())) ?? []).filter { $0.profileId == profileId }.forEach { context.delete($0) }
     }
 }
 
@@ -1297,6 +1350,7 @@ struct ProfileManagerSheet: View {
 
     @State private var showAddForm = false
     @State private var editingProfile: UserProfile?
+    @State private var profilePendingDelete: UserProfile?
 
     private var currentActiveID: UUID? {
         if let uuid = UUID(uuidString: activeProfileID),
@@ -1356,24 +1410,10 @@ struct ProfileManagerSheet: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                        }
-                        .onDelete { indexSet in
-                            for idx in indexSet {
-                                let p = profiles[idx]
-                                let wasActive = (p.id.uuidString == activeProfileID)
-                                LaunchDummySeedData.deleteAllData(for: p.id, context: context)
-                                context.delete(p)
-                                if wasActive {
-                                    let remaining = profiles.filter { $0.id != p.id }
-                                    if let next = remaining.first {
-                                        LaunchDummySeedData.ensureSampleDataIfEmpty(for: next.id, context: context)
-                                        activeProfileID = next.id.uuidString
-                                    } else {
-                                        activeProfileID = ""
-                                    }
-                                }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button("Delete") { profilePendingDelete = profile }
+                                    .tint(.red)
                             }
-                            try? context.save()
                         }
                     }
                 }
@@ -1387,6 +1427,19 @@ struct ProfileManagerSheet: View {
                 }
             }
             .navigationTitle("Profiles")
+            .alert(
+                "Delete Profile?",
+                isPresented: Binding(
+                    get: { profilePendingDelete != nil },
+                    set: { if !$0 { profilePendingDelete = nil } }
+                ),
+                presenting: profilePendingDelete
+            ) { profile in
+                Button("Delete", role: .destructive) { deleteProfile(profile) }
+                Button("Cancel", role: .cancel) { }
+            } message: { profile in
+                Text("This permanently deletes '\(profile.name)' and all of its financial data.")
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -1417,6 +1470,16 @@ struct ProfileManagerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func deleteProfile(_ p: UserProfile) {
+        let wasActive = (p.id == currentActiveID)
+        let next = profiles.first(where: { $0.id != p.id })
+        LaunchDummySeedData.deleteAllData(for: p.id, context: context)
+        context.delete(p)
+        if wasActive { activeProfileID = next?.id.uuidString ?? "" }
+        try? context.save()
+        profilePendingDelete = nil
     }
 }
 

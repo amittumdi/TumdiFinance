@@ -870,14 +870,14 @@ struct AnalysisAIView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func perfPill(_ label: String, _ pct: Double) -> some View {
+    private func perfPill(_ label: String, _ pct: Double?) -> some View {
         VStack(spacing: 2) {
             Text(label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(SleekBluePalette.navyMutedInk)
-            Text(String(format: "%+.1f%%", pct))
+            Text(pct.map { String(format: "%+.1f%%", $0) } ?? "N/A")
                 .font(.caption.bold())
-                .foregroundStyle(pct >= 0 ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed)
+                .foregroundStyle((pct ?? 0) >= 0 ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed)
                 .monospacedDigit()
         }
         .frame(maxWidth: .infinity)
@@ -1187,13 +1187,16 @@ struct AnalysisAIView: View {
             let rGold = MacroCorrelationEngine.pearsonCorrelation(seriesA: targetC.map(\.close), seriesB: goldC.map(\.close))
             let rSpx = MacroCorrelationEngine.pearsonCorrelation(seriesA: targetC.map(\.close), seriesB: spxC.map(\.close))
 
-            correlations = [
-                CorrelationResult(asset: selectedTicker, driver: "10Y US Yield (^TNX)", driverSymbol: "^TNX", coefficient: rTnx, regimeNote: MacroCorrelationEngine.interpret(r: rTnx)),
-                CorrelationResult(asset: selectedTicker, driver: "Crude Oil (CL=F)", driverSymbol: "CL=F", coefficient: rOil, regimeNote: MacroCorrelationEngine.interpret(r: rOil)),
-                CorrelationResult(asset: selectedTicker, driver: "Gold (GC=F)", driverSymbol: "GC=F", coefficient: rGold, regimeNote: MacroCorrelationEngine.interpret(r: rGold)),
-                CorrelationResult(asset: selectedTicker, driver: "S&P 500 (^GSPC)", driverSymbol: "^GSPC", coefficient: rSpx, regimeNote: MacroCorrelationEngine.interpret(r: rSpx))
+            let drivers: [(String, String, Double?)] = [
+                ("10Y US Yield (^TNX)", "^TNX", rTnx),
+                ("Crude Oil (CL=F)", "CL=F", rOil),
+                ("Gold (GC=F)", "GC=F", rGold),
+                ("S&P 500 (^GSPC)", "^GSPC", rSpx)
             ]
-            statusMessage = nil
+            correlations = drivers.compactMap { driver, symbol, r in
+                r.map { CorrelationResult(asset: selectedTicker, driver: driver, driverSymbol: symbol, coefficient: $0, regimeNote: MacroCorrelationEngine.interpret(r: $0)) }
+            }
+            statusMessage = targetC.isEmpty ? "Market data unavailable; pull to retry." : nil
         } catch {
             statusMessage = "Market data temporarily rate-limited; pull to retry."
         }
