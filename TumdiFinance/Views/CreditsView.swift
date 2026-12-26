@@ -34,166 +34,164 @@ struct CreditsView: View {
     private var totalHousePrincipalEUR: Double { loans.reduce(0) { $0 + $1.investmentAllocationEUR } }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    SampleDataWarningBanner(sampleCount: sampleLoanCount)
+        ScrollView {
+            VStack(spacing: 16) {
+                SampleDataWarningBanner(sampleCount: sampleLoanCount)
 
-                    // 1. Modern Dark Credit Summary Card
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("COMBINED MONTHLY EMI")
-                                    .font(.caption2.weight(.bold))
-                                    .tracking(0.8)
+                // 1. Modern Dark Credit Summary Card
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("COMBINED MONTHLY EMI")
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.8)
+                                .foregroundStyle(glassTheme.heroSecondaryInk)
+                            Text(MoneyFormatter.format(totalMonthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                                .foregroundStyle(glassTheme.heroPrimaryInk)
+                                .monospacedDigit()
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text("TOTAL REMAINING DEBT")
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.7)
+                                .foregroundStyle(glassTheme.heroSecondaryInk)
+                            Text(MoneyFormatter.format(totalRemainingEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
+                                .font(.headline.bold())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(AppTheme.warmAmber.opacity(0.22), in: Capsule())
+                                .foregroundStyle(AppTheme.warmAmber)
+                                .monospacedDigit()
+                        }
+                    }
+
+                    if totalHouseInterestEUR > 0 || totalHousePrincipalEUR > 0 {
+                        Divider().overlay(glassTheme.heroDividerColor)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("House Interest → House Exp.")
+                                    .font(.caption2)
                                     .foregroundStyle(glassTheme.heroSecondaryInk)
-                                Text(MoneyFormatter.format(totalMonthlyEMI_EUR, currency: currency, eurToInr: marketService.eurInrRate))
-                                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                                    .foregroundStyle(glassTheme.heroPrimaryInk)
+                                Text(MoneyFormatter.format(totalHouseInterestEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                    .font(.caption.bold())
+                                    .foregroundStyle(AppTheme.slateBlue)
                                     .monospacedDigit()
                             }
                             Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text("TOTAL REMAINING DEBT")
-                                    .font(.caption2.weight(.bold))
-                                    .tracking(0.7)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("House Principal → Investment")
+                                    .font(.caption2)
                                     .foregroundStyle(glassTheme.heroSecondaryInk)
-                                Text(MoneyFormatter.format(totalRemainingEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                                    .font(.headline.bold())
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(AppTheme.warmAmber.opacity(0.22), in: Capsule())
-                                    .foregroundStyle(AppTheme.warmAmber)
+                                Text(MoneyFormatter.format(totalHousePrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate))
+                                    .font(.caption.bold())
+                                    .foregroundStyle(SleekBluePalette.positiveGreen)
                                     .monospacedDigit()
                             }
                         }
-
-                        if totalHouseInterestEUR > 0 || totalHousePrincipalEUR > 0 {
-                            Divider().overlay(glassTheme.heroDividerColor)
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("House Interest → House Exp.")
-                                        .font(.caption2)
-                                        .foregroundStyle(glassTheme.heroSecondaryInk)
-                                    Text(MoneyFormatter.format(totalHouseInterestEUR, currency: currency, eurToInr: marketService.eurInrRate))
-                                        .font(.caption.bold())
-                                        .foregroundStyle(AppTheme.slateBlue)
-                                        .monospacedDigit()
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text("House Principal → Investment")
-                                        .font(.caption2)
-                                        .foregroundStyle(glassTheme.heroSecondaryInk)
-                                    Text(MoneyFormatter.format(totalHousePrincipalEUR, currency: currency, eurToInr: marketService.eurInrRate))
-                                        .font(.caption.bold())
-                                        .foregroundStyle(SleekBluePalette.positiveGreen)
-                                        .monospacedDigit()
-                                }
-                            }
-                        }
-
-                        Label("EMIs & House credit interest/principal split auto-sync into Monthly Budget", systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                            .font(.caption2)
-                            .foregroundStyle(glassTheme.heroMutedInk)
                     }
-                    .padding(18)
-                    .glassHero(theme: glassTheme, cornerRadius: 24)
 
-                    // Sondertilgung & Payoff Simulator
-                    sondertilgungSimulatorCard
+                    Label("EMIs & House credit interest/principal split auto-sync into Monthly Budget", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(glassTheme.heroMutedInk)
+                }
+                .padding(18)
+                .glassHero(theme: glassTheme, cornerRadius: 24)
 
-                    // 2. Loan Cards
-                    ForEach(loans) { loan in
-                        SwipeToDeleteContainer(entryTitle: loan.name, cornerRadius: 22) {
-                            context.delete(loan)
-                            try? context.save()
-                        } content: {
-                            CreditCardView(
-                                loan: loan,
-                                currency: currency,
-                                eurToInr: marketService.eurInrRate,
-                                glassTheme: glassTheme,
-                                onEdit: { editingLoan = loan },
-                                onDelete: {
-                                    context.delete(loan)
-                                    try? context.save()
-                                }
-                            )
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
-            }
-            .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle("Credits (\(loans.count))")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    ProfileToolbarButton(activeProfileID: $activeProfileID)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    CurrencyToggleButton(currencyRaw: $currencyRaw)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAddLoan = true } label: {
-                        Image(systemName: "plus.circle.fill")
-                    }
-                }
-            }
-            .sheet(isPresented: $showAddLoan) {
-                LoanEditorSheet(
-                    modeTitle: "Add New Credit",
-                    currency: currency,
-                    eurToInr: marketService.eurInrRate,
-                    initialLoan: nil
-                ) { name, institute, purpose, principalEUR, rate, emiEUR, startDate, durationMonths, isFullyAmortizing, fixedYears in
-                    context.insert(
-                        LoanItem(
-                            profileId: currentProfileId,
-                            isSampleData: false,
-                            name: name,
-                            instituteName: institute,
-                            purposeRaw: purpose.rawValue,
-                            principalEUR: principalEUR,
-                            annualInterestRate: rate,
-                            monthlyEMI_EUR: emiEUR,
-                            startDate: startDate,
-                            durationMonths: durationMonths,
-                            isFullyAmortizing: isFullyAmortizing,
-                            fixedInterestYears: fixedYears
-                        )
-                    )
-                    try? context.save()
-                }
-            }
-            .sheet(item: $editingLoan) { loan in
-                LoanEditorSheet(
-                    modeTitle: "Edit Credit In-Place",
-                    currency: currency,
-                    eurToInr: marketService.eurInrRate,
-                    initialLoan: loan,
-                    onDelete: {
+                // Sondertilgung & Payoff Simulator
+                sondertilgungSimulatorCard
+
+                // 2. Loan Cards
+                ForEach(loans) { loan in
+                    SwipeToDeleteContainer(entryTitle: loan.name, cornerRadius: 22) {
                         context.delete(loan)
                         try? context.save()
-                        editingLoan = nil
+                    } content: {
+                        CreditCardView(
+                            loan: loan,
+                            currency: currency,
+                            eurToInr: marketService.eurInrRate,
+                            glassTheme: glassTheme,
+                            onEdit: { editingLoan = loan },
+                            onDelete: {
+                                context.delete(loan)
+                                try? context.save()
+                            }
+                        )
                     }
-                ) { name, institute, purpose, principalEUR, rate, emiEUR, startDate, durationMonths, isFullyAmortizing, fixedYears in
-                    loan.name = name
-                    loan.isSampleData = false
-                    loan.instituteName = institute
-                    loan.purpose = purpose
-                    loan.principalEUR = principalEUR
-                    loan.annualInterestRate = rate
-                    loan.monthlyEMI_EUR = emiEUR
-                    loan.startDate = startDate
-                    loan.durationMonths = durationMonths
-                    loan.isFullyAmortizing = isFullyAmortizing
-                    loan.fixedInterestYears = fixedYears
-                    try? context.save()
                 }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
+        }
+        .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Credits (\(loans.count))")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                ProfileToolbarButton(activeProfileID: $activeProfileID)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                CurrencyToggleButton(currencyRaw: $currencyRaw)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showAddLoan = true } label: {
+                    Image(systemName: "plus.circle.fill")
+                }
+            }
+        }
+        .sheet(isPresented: $showAddLoan) {
+            LoanEditorSheet(
+                modeTitle: "Add New Credit",
+                currency: currency,
+                eurToInr: marketService.eurInrRate,
+                initialLoan: nil
+            ) { name, institute, purpose, principalEUR, rate, emiEUR, startDate, durationMonths, isFullyAmortizing, fixedYears in
+                context.insert(
+                    LoanItem(
+                        profileId: currentProfileId,
+                        isSampleData: false,
+                        name: name,
+                        instituteName: institute,
+                        purposeRaw: purpose.rawValue,
+                        principalEUR: principalEUR,
+                        annualInterestRate: rate,
+                        monthlyEMI_EUR: emiEUR,
+                        startDate: startDate,
+                        durationMonths: durationMonths,
+                        isFullyAmortizing: isFullyAmortizing,
+                        fixedInterestYears: fixedYears
+                    )
+                )
+                try? context.save()
+            }
+        }
+        .sheet(item: $editingLoan) { loan in
+            LoanEditorSheet(
+                modeTitle: "Edit Credit In-Place",
+                currency: currency,
+                eurToInr: marketService.eurInrRate,
+                initialLoan: loan,
+                onDelete: {
+                    context.delete(loan)
+                    try? context.save()
+                    editingLoan = nil
+                }
+            ) { name, institute, purpose, principalEUR, rate, emiEUR, startDate, durationMonths, isFullyAmortizing, fixedYears in
+                loan.name = name
+                loan.isSampleData = false
+                loan.instituteName = institute
+                loan.purpose = purpose
+                loan.principalEUR = principalEUR
+                loan.annualInterestRate = rate
+                loan.monthlyEMI_EUR = emiEUR
+                loan.startDate = startDate
+                loan.durationMonths = durationMonths
+                loan.isFullyAmortizing = isFullyAmortizing
+                loan.fixedInterestYears = fixedYears
+                try? context.save()
             }
         }
     }
@@ -340,6 +338,7 @@ struct CreditsView: View {
                             .lineStyle(StrokeStyle(lineWidth: 1.8, dash: [4, 3]))
                         }
                     }
+                    .chartYAxis(UserDefaults.standard.bool(forKey: "hideBalances") ? .hidden : .automatic)
                     .frame(height: 150)
 
                     HStack(spacing: 10) {
@@ -597,6 +596,7 @@ private struct CreditCardView: View {
             .foregroundStyle(lineColor.gradient)
             .interpolationMethod(.catmullRom)
         }
+        .chartYAxis(UserDefaults.standard.bool(forKey: "hideBalances") ? .hidden : .automatic)
         .frame(height: 110)
     }
 }

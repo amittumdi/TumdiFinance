@@ -30,6 +30,8 @@ struct WorldIndexSnapshot: Identifiable, Codable {
     var cagr15Y: Double?
     var cagr20Y: Double?
     var cagr30Y: Double?
+    /// About one year of closes, sampled weekly.
+    var spark: [Double]? = nil
 
     init(
         id: UUID = UUID(),
@@ -66,7 +68,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, symbol, name, region, kind, currentPrice, high52W, low52W, ytdReturnPct, oneYearReturnPct, cagr5Y, cagr10Y, cagr15Y, cagr20Y, cagr30Y
+        case id, symbol, name, region, kind, currentPrice, high52W, low52W, ytdReturnPct, oneYearReturnPct, cagr5Y, cagr10Y, cagr15Y, cagr20Y, cagr30Y, spark
     }
 
     init(from decoder: Decoder) throws {
@@ -86,6 +88,7 @@ struct WorldIndexSnapshot: Identifiable, Codable {
         cagr15Y = try container.decodeIfPresent(Double.self, forKey: .cagr15Y)
         cagr20Y = try container.decodeIfPresent(Double.self, forKey: .cagr20Y)
         cagr30Y = try container.decodeIfPresent(Double.self, forKey: .cagr30Y)
+        spark = try container.decodeIfPresent([Double].self, forKey: .spark)
     }
 }
 
@@ -143,7 +146,7 @@ final class MarketDataService: ObservableObject {
 
     nonisolated static let liveRefreshInterval: TimeInterval = 900
 
-    private static let fastSession: URLSession = {
+    private nonisolated static let fastSession: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 10
         cfg.timeoutIntervalForResource = 18
@@ -153,6 +156,7 @@ final class MarketDataService: ObservableObject {
     }()
 
     private var lastLiveRefreshAt: Date?
+    private var longHistoryFetchedAt: [String: Date] = [:]
 
     init() {
         loadCache()
@@ -230,21 +234,26 @@ final class MarketDataService: ObservableObject {
         isLoading = true
         defer { isLoading = false }
 
-        if let fxSeries = await fetchDailyHistory(symbol: "EURINR=X", range: "5d"),
-           let latestFX = fxSeries.regularMarketPrice ?? fxSeries.points.last?.close,
-           latestFX.isFinite, latestFX > 0 {
+        if let latestFX = await fetchEURINR() {
             self.eurInrRate = latestFX
             self.hasLiveFX = true
         }
 
         syncIndicesWithSelection()
         let symbolsToFetch = indices.map { $0.symbol }
+        // Monthly history barely changes, so download it at most once a day per symbol.
+        let needsLong = Set(indices.filter { index in
+            index.cagr5Y == nil || Date().timeIntervalSince(longHistoryFetchedAt[index.symbol] ?? .distantPast) > 86_400
+        }.map { $0.symbol })
         // Daily bars for price, 52-week, YTD and 1Y; monthly bars for the long-horizon CAGRs.
         let fetchedBySymbol = await withTaskGroup(of: (String, HistorySeries?, HistorySeries?).self, returning: [String: (daily: HistorySeries, long: HistorySeries?)].self) { group in
             for sym in symbolsToFetch {
                 group.addTask {
                     async let daily = self.fetchDailyHistory(symbol: sym, range: "2y")
-                    async let long = self.fetchDailyHistory(symbol: sym, range: "max", interval: "1mo")
+                    var long: HistorySeries? = nil
+                    if needsLong.contains(sym) {
+                        long = await self.fetchDailyHistory(symbol: sym, range: "max", interval: "1mo")
+                    }
                     return await (sym, daily, long)
                 }
             }
@@ -264,11 +273,15 @@ final class MarketDataService: ObservableObject {
             let range52 = compute52WRange(points: history.points, endPrice: latestPrice)
 
             indices[idx].currentPrice = latestPrice
+            let yearAgo = Date().timeIntervalSince1970 - 365.25 * 86400
+            let lastYear = history.points.filter { $0.timestamp >= yearAgo }.map { $0.close }
+            indices[idx].spark = stride(from: 0, to: lastYear.count, by: 5).map { lastYear[$0] } + [latestPrice]
             indices[idx].high52W = range52.high
             indices[idx].low52W = range52.low
             indices[idx].ytdReturnPct = computeYTD(points: history.points, endPrice: latestPrice)
             indices[idx].oneYearReturnPct = computeDynamicCAGR(points: history.points, endPrice: latestPrice, years: 1)
             if let long = fetched.long {
+                longHistoryFetchedAt[sym] = Date()
                 // A monthly bar is stamped at the start of its month but holds the month-end close.
                 let points = long.points.map { PricePoint(timestamp: min($0.timestamp + 30 * 86400, Date().timeIntervalSince1970), close: $0.close) }
                 indices[idx].cagr5Y = computeDynamicCAGR(points: points, endPrice: latestPrice, years: 5)
@@ -285,17 +298,30 @@ final class MarketDataService: ObservableObject {
         saveCache()
     }
 
-    private struct PricePoint {
+    /// Official ECB reference rate (free, no key); Yahoo is the fallback.
+    private func fetchEURINR() async -> Double? {
+        struct Response: Decodable { let rates: [String: Double] }
+        if let url = URL(string: "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=INR"),
+           let (data, _) = try? await Self.fastSession.data(from: url),
+           let rate = (try? JSONDecoder().decode(Response.self, from: data))?.rates["INR"], rate > 0 {
+            return rate
+        }
+        let series = await fetchDailyHistory(symbol: "EURINR=X", range: "5d")
+        return series?.regularMarketPrice
+    }
+
+    private nonisolated struct PricePoint: Sendable {
         let timestamp: TimeInterval
         let close: Double
     }
 
-    private struct HistorySeries {
+    private nonisolated struct HistorySeries: Sendable {
         let regularMarketPrice: Double?
         let points: [PricePoint]
     }
 
-    private func fetchDailyHistory(symbol: String, range: String, interval: String = "1d") async -> HistorySeries? {
+    @concurrent
+    private nonisolated func fetchDailyHistory(symbol: String, range: String, interval: String = "1d") async -> HistorySeries? {
         let encoded = symbol.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? symbol
         guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)?interval=\(interval)&range=\(range)") else {
             return nil

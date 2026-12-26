@@ -19,7 +19,7 @@ enum CopilotScenario: String, CaseIterable, Identifiable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .baseline: return "Current live cashflow, wealth, debt & snapshot posture"
+        case .baseline: return "Current live cashflow, wealth and debt posture"
         case .expenseShock15: return "Simulates +15% monthly outflow & buffer compression"
         case .debtPrepayBoost: return "Simulates redirecting excess liquid cash toward debt carry"
         case .cashDeployment: return "Simulates shifting excess cash (>18 mo runway) into yield/assets"
@@ -39,8 +39,6 @@ struct LocalFinancialContextSnapshot: Sendable {
     let netWorthEUR: Double
     let highestAprLoanName: String?
     let highestAprPct: Double
-    let snapshotCount: Int
-    let latestSnapshotDeltaEUR: Double?
 
     var lockedWealthEUR: Double {
         max(0, grossWealthEUR - liquidWealthEUR)
@@ -69,7 +67,6 @@ struct FinancialHealthScore: Sendable {
     let liquidityScore: Int
     let cashflowScore: Int
     let leverageScore: Int
-    let momentumScore: Int
     let executiveVerdict: String
 }
 
@@ -188,14 +185,8 @@ final class LocalAIEngine: ObservableObject {
             return max(4, pts)
         }()
 
-        let momScore: Int = {
-            guard snapshot.snapshotCount >= 2, let delta = snapshot.latestSnapshotDeltaEUR else {
-                return snapshot.snapshotCount == 1 ? 6 : 2
-            }
-            return delta >= 0 ? 15 : 8
-        }()
-
-        let total = max(0, min(100, liqScore + cfScore + levScore + momScore))
+        // Liquidity (30), cashflow (30) and leverage (25), scaled to 100.
+        let total = max(0, min(100, Int((Double(liqScore + cfScore + levScore) * 100 / 85).rounded())))
         let grade: String = {
             if total >= 78 { return "Resilient" }
             if total >= 55 { return "Balanced" }
@@ -212,7 +203,7 @@ final class LocalAIEngine: ObservableObject {
             if snapshot.liquidRunwayMonths > 24 && snapshot.monthlyOutflowEUR > 0 {
                 return "Substantial liquid runway with surplus cash—stress-test deployment vs. debt reduction and tax/liquidity rules."
             }
-            return "Balanced balance sheet; monitor cashflow margin and log periodic net worth snapshots."
+            return "Balanced balance sheet; monitor your cashflow margin."
         }()
 
         return FinancialHealthScore(
@@ -221,7 +212,6 @@ final class LocalAIEngine: ObservableObject {
             liquidityScore: liqScore,
             cashflowScore: cfScore,
             leverageScore: levScore,
-            momentumScore: momScore,
             executiveVerdict: verdict
         )
     }
@@ -244,7 +234,7 @@ final class LocalAIEngine: ObservableObject {
                 projectedMonthlyCashflowEUR: snapshot.netCashflowEUR,
                 projectedRunwayMonths: snapshot.liquidRunwayMonths,
                 projectedAnnualInterestSavedEUR: 0,
-                commentary: "Current run-rate with \(snapshot.snapshotCount) saved snapshot(s) and \(savStr)% investment allocation rate."
+                commentary: "Current run-rate with \(savStr)% investment allocation rate."
             )
 
         case .expenseShock15:
@@ -309,8 +299,8 @@ final class LocalAIEngine: ObservableObject {
             LocalAIInsight(
                 categoryTag: "CASHFLOW",
                 title: snapshot.netCashflowEUR < 0 ? "Negative Monthly Cashflow" : (tightSurplus ? "Razor-Thin Cashflow Margin" : "Cashflow & Savings Engine"),
-                metricText: String(format: "%+.0f EUR/mo (%.1f%%)", snapshot.netCashflowEUR, marginPct),
-                detail: String(format: "Inflow %.0f EUR vs. Outflow %.0f EUR · Investment allocation %.1f%%.", snapshot.monthlyIncomeEUR, snapshot.monthlyOutflowEUR, snapshot.savingsRatePct),
+                metricText: "\(MoneyFormatter.format(snapshot.netCashflowEUR, currency: .eur, decimals: 0))/mo (\(String(format: "%.1f%%", marginPct)))",
+                detail: "Inflow \(MoneyFormatter.format(snapshot.monthlyIncomeEUR, currency: .eur, decimals: 0)) vs. Outflow \(MoneyFormatter.format(snapshot.monthlyOutflowEUR, currency: .eur, decimals: 0)) · Investment allocation \(String(format: "%.1f%%", snapshot.savingsRatePct)).",
                 actionStep: snapshot.netCashflowEUR < 0 ? "Audit recurring outflow categories to restore a positive monthly buffer." : (tightSurplus ? "A small expense or FX shift can erase a \(cfRoundStr) EUR/mo margin—check buffer." : "Cashflow cushion supports ongoing investments."),
                 severityColorHex: cfHex
             )
@@ -324,7 +314,7 @@ final class LocalAIEngine: ObservableObject {
                 categoryTag: "LIQUIDITY",
                 title: "Liquid Runway vs. Asset Mix",
                 metricText: String(format: "%.1f mo (%.0f%% liq.)", runway, liqSharePct),
-                detail: String(format: "Liquid %.0f EUR vs. Locked/Long-Term %.0f EUR against %.0f EUR/mo outflow.", snapshot.liquidWealthEUR, snapshot.lockedWealthEUR, snapshot.monthlyOutflowEUR),
+                detail: "Liquid \(MoneyFormatter.format(snapshot.liquidWealthEUR, currency: .eur, decimals: 0)) vs. Locked/Long-Term \(MoneyFormatter.format(snapshot.lockedWealthEUR, currency: .eur, decimals: 0)) against \(MoneyFormatter.format(snapshot.monthlyOutflowEUR, currency: .eur, decimals: 0))/mo outflow.",
                 actionStep: runway > 24 ? "Test Cash Deployment scenario to see excess liquidity above an 18-month runway." : "Keep emergency runway aligned with income stability and fixed commitments.",
                 severityColorHex: liqHex
             )
@@ -338,33 +328,9 @@ final class LocalAIEngine: ObservableObject {
                     categoryTag: "DEBT TRADE-OFF",
                     title: snapshot.highestAprLoanName ?? "Active Debt Portfolio",
                     metricText: String(format: "%.2f%% APR · %.1f%% ratio", snapshot.highestAprPct, snapshot.debtToGrossWealthRatioPct),
-                    detail: String(format: "Total debt %.0f EUR vs. %.0f EUR gross wealth · Est. annual carry at top APR: ~%.0f EUR/yr.", snapshot.totalDebtEUR, snapshot.grossWealthEUR, annualCarry),
+                    detail: "Total debt \(MoneyFormatter.format(snapshot.totalDebtEUR, currency: .eur, decimals: 0)) vs. \(MoneyFormatter.format(snapshot.grossWealthEUR, currency: .eur, decimals: 0)) gross wealth · Est. annual carry at top APR: ~\(MoneyFormatter.format(annualCarry, currency: .eur, decimals: 0))/yr.",
                     actionStep: highApr ? "Compare guaranteed after-tax debt payoff against expected portfolio return." : "Check fixed-rate horizon and prepayment terms before accelerating payoff.",
                     severityColorHex: highApr ? "#F59E0B" : "#3B82F6"
-                )
-            )
-        }
-
-        if let delta = snapshot.latestSnapshotDeltaEUR {
-            items.append(
-                LocalAIInsight(
-                    categoryTag: "MOMENTUM",
-                    title: "Net Worth Snapshot Delta",
-                    metricText: String(format: "%+.0f EUR", delta),
-                    detail: String(format: "Latest change across %d snapshots · Current net worth %.0f EUR.", snapshot.snapshotCount, snapshot.netWorthEUR),
-                    actionStep: "Log monthly or quarterly snapshots to track compounding net of market swings.",
-                    severityColorHex: delta >= 0 ? "#10B981" : "#EF4444"
-                )
-            )
-        } else {
-            items.append(
-                LocalAIInsight(
-                    categoryTag: "DATA CADENCE",
-                    title: "Snapshot History Needed",
-                    metricText: String(format: "%d snapshot(s)", snapshot.snapshotCount),
-                    detail: "At least 2 snapshots are needed to compute period-over-period net worth delta.",
-                    actionStep: "Tap Snapshot in Net Worth History to capture your baseline.",
-                    severityColorHex: "#F59E0B"
                 )
             )
         }
@@ -407,8 +373,6 @@ final class LocalAIEngine: ObservableObject {
                     let instructions = "You are an analytical personal finance copilot running strictly on-device. Be sharp, candid, and quantitative. Never invent figures or give legal/tax advice."
                     let session = LanguageModelSession(instructions: instructions)
                     activeSessionAny = session
-
-                    let deltaLabel = snapshot.latestSnapshotDeltaEUR.map { String(format: "%+.0f", $0) } ?? "None"
                     let loanLabel = snapshot.highestAprLoanName ?? "None"
                     let currUpper = currency.rawValue.uppercased()
                     let rateStr = String(format: "%.2f", rate)
@@ -426,7 +390,7 @@ final class LocalAIEngine: ObservableObject {
                     let aprStr = String(format: "%.2f", snapshot.highestAprPct)
                     let lines: [String] = [
                         "Analyze this balance sheet and cashflow snapshot in \(currUpper) (EUR->INR rate: \(rateStr)).",
-                        "Health Score: \(score.overallScore)/100 (\(score.gradeLabel)) [Liq:\(score.liquidityScore)/30, CF:\(score.cashflowScore)/30, Lev:\(score.leverageScore)/25, Mom:\(score.momentumScore)/15].",
+                        "Health Score: \(score.overallScore)/100 (\(score.gradeLabel)) [Liq:\(score.liquidityScore)/30, CF:\(score.cashflowScore)/30, Lev:\(score.leverageScore)/25].",
                         "Profile: \(snapshot.profileName)",
                         "Monthly Income EUR: \(incStr)",
                         "Monthly Outflow EUR: \(outStr)",
@@ -438,8 +402,7 @@ final class LocalAIEngine: ObservableObject {
                         "Total Debt EUR: \(debtStr) (Debt/Gross Wealth: \(debtRatStr)%)",
                         "Net Worth EUR: \(nwStr)",
                         "Liquid Runway Months: \(runStr)",
-                        "Top APR Loan: \(loanLabel) at \(aprStr)%",
-                        "Snapshots: \(snapshot.snapshotCount), Latest Delta EUR: \(deltaLabel)"
+                        "Top APR Loan: \(loanLabel) at \(aprStr)%"
                     ]
                     let prompt = lines.joined(separator: "\n")
 

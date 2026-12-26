@@ -24,6 +24,14 @@ struct OnboardingView: View {
                     .padding(.horizontal, 24)
             }
 
+            VStack(alignment: .leading, spacing: 14) {
+                Label("See your budget and net worth at a glance", systemImage: "chart.pie.fill")
+                Label("Plan loans and retirement", systemImage: "hourglass")
+                Label("Your entries stay on this iPhone", systemImage: "lock.fill")
+            }
+            .font(.subheadline)
+            .foregroundStyle(SleekBluePalette.darkBlueInk)
+
             Spacer()
 
             VStack(spacing: 12) {

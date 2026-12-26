@@ -7,29 +7,37 @@ struct TumdiFinanceApp: App {
     let container: ModelContainer?
 
     init() {
-        let mpCream = UIColor(red: 0.988, green: 0.933, blue: 0.871, alpha: 1.0) // #FCEEDE
-        let mpObsidian = UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0) // #040505
+        func dynamic(_ light: UInt32, _ dark: UInt32) -> UIColor {
+            UIColor { trait in
+                let hex = trait.userInterfaceStyle == .dark ? dark : light
+                return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                               blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+            }
+        }
+        let barInk = dynamic(0x040505, 0xFCEEDE)      // title and button ink
+        let barCanvas = dynamic(0xFFF9F2, 0x121214)   // bar background
 
         let navAppearance = UINavigationBarAppearance()
         navAppearance.configureWithOpaqueBackground()
-        navAppearance.backgroundColor = mpObsidian
-        navAppearance.titleTextAttributes = [.foregroundColor: mpCream]
-        navAppearance.largeTitleTextAttributes = [.foregroundColor: mpCream]
+        navAppearance.shadowColor = .clear
+        navAppearance.backgroundColor = barCanvas
+        navAppearance.titleTextAttributes = [.foregroundColor: barInk]
+        navAppearance.largeTitleTextAttributes = [.foregroundColor: barInk]
         let barBtnAppearance = UIBarButtonItemAppearance(style: .plain)
-        barBtnAppearance.normal.titleTextAttributes = [.foregroundColor: mpCream]
+        barBtnAppearance.normal.titleTextAttributes = [.foregroundColor: barInk]
         navAppearance.buttonAppearance = barBtnAppearance
 
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
         UINavigationBar.appearance().compactAppearance = navAppearance
-        UINavigationBar.appearance().tintColor = mpCream
-        UIBarButtonItem.appearance().tintColor = mpCream
+        UINavigationBar.appearance().tintColor = barInk
+        UIBarButtonItem.appearance().tintColor = barInk
 
         let tabAppearance = UITabBarAppearance()
         tabAppearance.configureWithOpaqueBackground()
-        tabAppearance.backgroundColor = UIColor(red: 1.00, green: 0.976, blue: 0.949, alpha: 1.0) // #FFF9F2
-        let mutedColor = UIColor(red: 0.361, green: 0.337, blue: 0.314, alpha: 1.0) // #5C5650
-        let activeObsidian = UIColor(red: 0.016, green: 0.020, blue: 0.020, alpha: 1.0) // #040505
+        tabAppearance.backgroundColor = dynamic(0xFFF9F2, 0x141416)
+        let mutedColor = dynamic(0x5C5650, 0xB9B0A6)
+        let activeObsidian = dynamic(0x040505, 0xFCEEDE)
         for itemAppearance in [tabAppearance.stackedLayoutAppearance, tabAppearance.inlineLayoutAppearance, tabAppearance.compactInlineLayoutAppearance] {
             itemAppearance.normal.iconColor = mutedColor
             itemAppearance.normal.titleTextAttributes = [.foregroundColor: mutedColor]
@@ -47,8 +55,7 @@ struct TumdiFinanceApp: App {
             ExpenseItem.self,
             LoanItem.self,
             WealthPillar.self,
-            UserProfile.self,
-            NetWorthSnapshot.self
+            UserProfile.self
         ])
         let config = ModelConfiguration(
             "TumdiFinanceLocalStore",

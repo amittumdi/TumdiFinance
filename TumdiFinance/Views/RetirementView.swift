@@ -58,57 +58,34 @@ struct RetirementView: View {
     private var yearsToRetire: Double { max(0, retirementAge - Double(fixedCurrentAge)) }
     private var yearsInRetirement: Double { max(1, lifeExpectancy - retirementAge) }
 
-    /// Liquid investments only from Overview tab (strictly excludes Pension & Real Estate / House)
     private var liquidPillars: [WealthPillar] {
-        pillars.filter { pillar in
-            let cat = pillar.category.lowercased()
-            let name = pillar.name.lowercased()
-            let isExcluded =
-                cat.contains("pension") ||
-                cat.contains("real estate") ||
-                cat.contains("house") ||
-                cat.contains("property") ||
-                name.contains("pension") ||
-                name.contains("riester") ||
-                name.contains("bav") ||
-                name.contains("real estate") ||
-                name.contains("house") ||
-                name.contains("home") ||
-                name.contains("apartment")
-            return !isExcluded
-        }
+        pillars.filter { BudgetTotals.isLiquid(name: $0.name, category: $0.category) }
     }
 
     private var currentLiquidInvestmentsEUR: Double {
-        liquidPillars.reduce(0) { $0 + $1.currentValueEUR }
+        BudgetTotals(pillars: pillars).liquidWealthEUR
     }
 
-    private var projectedLiquidInvestmentsEUR: Double {
-        currentLiquidInvestmentsEUR * pow(1 + preReturnPct / 100.0, yearsToRetire)
+    private var projectedLiquidInvestmentsEUR: Double { plan.projectedLiquidEUR }
+
+    private var plan: RetirementPlan {
+        RetirementPlan(
+            currentAge: fixedCurrentAge, retirementAge: retirementAge, lifeExpectancy: lifeExpectancy,
+            monthlyNeedTodayEUR: monthlyNeedTodayEUR, preReturnPct: preReturnPct,
+            postReturnPct: postReturnPct, inflationPct: inflationPct,
+            liquidEUR: currentLiquidInvestmentsEUR, monthlyInvestmentEUR: currentMonthlyInvestmentEUR)
     }
 
-    /// STRICTLY Monthly Investments ONLY (excludes House Credit Principal per requirement)
+    /// Planned monthly investments only; mortgage principal is excluded by requirement.
     private var currentMonthlyInvestmentEUR: Double {
-        let invCatIDs = Set(categories.filter { $0.isInvestmentCategory }.map { $0.id })
-        return expenses
-            .filter { invCatIDs.contains($0.categoryId) }
-            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
+        BudgetTotals(expenses: expenses, categories: categories).plannedInvestmentsEUR
     }
 
     private var inflatedMonthlyNeed: Double {
         monthlyNeedTodayEUR * pow(1 + inflationPct / 100.0, yearsToRetire)
     }
 
-    private var requiredCorpusAtRetirement: Double {
-        let r = postReturnPct / 100.0
-        let g = inflationPct / 100.0
-        let firstYearCF = inflatedMonthlyNeed * 12.0
-        let n = yearsInRetirement
-        if abs(r - g) < 0.0001 {
-            return firstYearCF * n / (1 + r)
-        }
-        return firstYearCF * (1 - pow((1 + g) / (1 + r), n)) / (r - g) * (1 + r)
-    }
+    private var requiredCorpusAtRetirement: Double { plan.requiredCorpusEUR }
 
     private var corpusNeededToday: Double {
         requiredCorpusAtRetirement / pow(1 + preReturnPct / 100.0, yearsToRetire)
@@ -122,17 +99,9 @@ struct RetirementView: View {
         max(0, requiredCorpusAtRetirement - projectedLiquidInvestmentsEUR)
     }
 
-    private var requiredMonthlyContributionEUR: Double {
-        if remainingCorpusGapAtRetirementEUR <= 0 { return 0 }
-        let months = max(1.0, yearsToRetire * 12.0)
-        let rm = (preReturnPct / 100.0) / 12.0
-        if rm <= 0.00001 { return remainingCorpusGapAtRetirementEUR / months }
-        return remainingCorpusGapAtRetirementEUR * rm / (pow(1 + rm, months) - 1)
-    }
+    private var requiredMonthlyContributionEUR: Double { plan.requiredMonthlyEUR }
 
-    private var monthlyGapEUR: Double {
-        requiredMonthlyContributionEUR - currentMonthlyInvestmentEUR
-    }
+    private var monthlyGapEUR: Double { plan.monthlyGapEUR }
 
     private func loadFromActiveProfile() {
         guard let p = activeProfile else { return }
@@ -164,6 +133,48 @@ struct RetirementView: View {
                 VStack(spacing: 16) {
                     SampleDataWarningBanner(sampleCount: sampleRetirementCount)
 
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Retire at \(Int(retirementAge))")
+                            .font(.subheadline.weight(.bold))
+                        Text(String(format: "%.0f%% covered", plan.coveredPct))
+                            .font(.system(.largeTitle, weight: .bold))
+                        SegmentBar(segments: [
+                            BarSegment(value: plan.coveredPct, color: SleekBluePalette.positiveGreen),
+                            BarSegment(value: 100 - plan.coveredPct, color: SleekBluePalette.borderBlue)
+                        ])
+                        Text("Your current investments grow to \(MoneyFormatter.format(projectedLiquidInvestmentsEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0)) of the \(MoneyFormatter.format(requiredCorpusAtRetirement, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0)) needed.")
+                            .font(.footnote)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    }
+                    .card()
+
+                    // 3. Monthly Investment vs. Retirement Goal Card
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Monthly Investment vs. Retirement Goal")
+                            .font(.headline.bold())
+
+                        metricRow(
+                            title: "Required Monthly Investment",
+                            value: MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: .primary
+                        )
+                        metricRow(
+                            title: "Your Current Monthly Investing",
+                            value: MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: SleekBluePalette.positiveGreen
+                        )
+                        metricRow(
+                            title: monthlyGapEUR > 0 ? "Extra Needed / Month" : "Monthly Surplus",
+                            value: MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
+                            color: monthlyGapEUR > 0 ? AppTheme.warmAmber : SleekBluePalette.positiveGreen
+                        )
+                        Text("Includes strictly the sum of Monthly Investments (excludes House Credit principal).")
+                            .font(.caption2)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    }
+                    .padding(16)
+                    .glassPanel(theme: glassTheme, cornerRadius: 22)
+
                     // 1. Hero Retirement Target Card
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 6) {
@@ -183,7 +194,7 @@ struct RetirementView: View {
                         }
 
                         Text(MoneyFormatter.format(requiredCorpusAtRetirement, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
                             .foregroundStyle(glassTheme.heroPrimaryInk)
                             .monospacedDigit()
 
@@ -242,33 +253,6 @@ struct RetirementView: View {
                     .padding(16)
                     .glassPanel(theme: glassTheme, cornerRadius: 22)
 
-                    // 3. Monthly Investment vs. Retirement Goal Card
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Monthly Investment vs. Retirement Goal")
-                            .font(.headline.bold())
-
-                        metricRow(
-                            title: "Required Monthly Investment",
-                            value: MoneyFormatter.format(requiredMonthlyContributionEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                            color: .primary
-                        )
-                        metricRow(
-                            title: "Your Current Monthly Investing",
-                            value: MoneyFormatter.format(currentMonthlyInvestmentEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                            color: SleekBluePalette.positiveGreen
-                        )
-                        metricRow(
-                            title: monthlyGapEUR > 0 ? "Extra Needed / Month" : "Monthly Surplus",
-                            value: MoneyFormatter.format(abs(monthlyGapEUR), currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                            color: monthlyGapEUR > 0 ? AppTheme.warmAmber : SleekBluePalette.positiveGreen
-                        )
-                        Text("Includes strictly the sum of Monthly Investments (excludes House Credit principal).")
-                            .font(.caption2)
-                            .foregroundStyle(SleekBluePalette.navyMutedInk)
-                    }
-                    .padding(16)
-                    .glassPanel(theme: glassTheme, cornerRadius: 22)
-
                     // 4. Interactive Assumptions Card
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Interactive Assumptions")
@@ -319,8 +303,8 @@ struct RetirementView: View {
                 .padding(.bottom, 28)
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle("Retirement Plan")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle("Plan")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     ProfileToolbarButton(activeProfileID: $activeProfileID)
@@ -347,12 +331,13 @@ struct RetirementView: View {
                 }
                 persistToActiveProfile()
             }
-            .onChange(of: retirementAge) { _, _ in persistToActiveProfile() }
-            .onChange(of: lifeExpectancy) { _, _ in persistToActiveProfile() }
-            .onChange(of: monthlyNeedTodayEUR) { _, _ in persistToActiveProfile() }
-            .onChange(of: preReturnPct) { _, _ in persistToActiveProfile() }
-            .onChange(of: postReturnPct) { _, _ in persistToActiveProfile() }
-            .onChange(of: inflationPct) { _, _ in persistToActiveProfile() }
+            // Save once the sliders rest, not on every drag step.
+            .task(id: [retirementAge, lifeExpectancy, monthlyNeedTodayEUR, preReturnPct, postReturnPct, inflationPct]) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { return }
+                persistToActiveProfile()
+            }
+            .onDisappear { persistToActiveProfile() }
         }
     }
 

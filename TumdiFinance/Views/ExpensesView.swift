@@ -22,6 +22,7 @@ struct ExpensesView: View {
 
     @State private var showAddExpense = false
     @State private var showAddIncome = false
+    @State private var expandedCategories: Set<UUID> = []
     @State private var showAddCategory = false
     @State private var editingExpense: ExpenseItem?
     @State private var editingIncome: IncomeItem?
@@ -44,41 +45,17 @@ struct ExpensesView: View {
         AppCurrency(rawValue: currencyRaw) ?? .eur
     }
 
-    private var totalInflowEUR: Double {
-        incomes.reduce(0) { $0 + $1.monthlyAmountEUR }
+    private var totals: BudgetTotals {
+        BudgetTotals(incomes: incomes, expenses: expenses, categories: categories, loans: loans)
     }
-
-    private var nonHouseCredits: [LoanItem] {
-        loans.filter { !$0.isHouseCredit }
-    }
-
-    private var houseCredits: [LoanItem] {
-        loans.filter { $0.isHouseCredit }
-    }
-
-    private var nonHouseCreditEMIsEUR: Double {
-        nonHouseCredits.reduce(0) { $0 + $1.standardEMIAllocationEUR }
-    }
-
-    private var houseCreditInterestEUR: Double {
-        houseCredits.reduce(0) { $0 + $1.houseExpenseAllocationEUR }
-    }
-
-    private var houseCreditPrincipalEUR: Double {
-        houseCredits.reduce(0) { $0 + $1.investmentAllocationEUR }
-    }
-
-    private var totalExpenseEntriesEUR: Double {
-        expenses.reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
-    }
-
-    private var totalOutflowEUR: Double {
-        totalExpenseEntriesEUR + nonHouseCreditEMIsEUR + houseCreditInterestEUR + houseCreditPrincipalEUR
-    }
-
-    private var netCashflowEUR: Double {
-        totalInflowEUR - totalOutflowEUR
-    }
+    private var nonHouseCredits: [LoanItem] { loans.filter { !$0.isHouseCredit } }
+    private var houseCredits: [LoanItem] { loans.filter { $0.isHouseCredit } }
+    private var totalInflowEUR: Double { totals.incomeEUR }
+    private var nonHouseCreditEMIsEUR: Double { totals.otherLoanPaymentsEUR }
+    private var houseCreditInterestEUR: Double { totals.mortgageInterestEUR }
+    private var houseCreditPrincipalEUR: Double { totals.mortgagePrincipalEUR }
+    private var totalOutflowEUR: Double { totals.outflowEUR }
+    private var netCashflowEUR: Double { totals.netCashflowEUR }
 
     private var isDeficit: Bool {
         totalOutflowEUR > totalInflowEUR
@@ -125,9 +102,6 @@ struct ExpensesView: View {
                     // 1. Modern Cashflow Summary Banner
                     cashflowSummaryCard
 
-                    // 2. Quick-Add Popular Bills, Streaming & Utilities
-                    quickAddStripCard
-
                     // 3. Auto-Synced Non-House Credits EMI Card
                     if !nonHouseCredits.isEmpty {
                         nonHouseCreditsCard
@@ -140,14 +114,19 @@ struct ExpensesView: View {
                     ForEach(categories) { cat in
                         categoryCard(for: cat)
                     }
+
+                    Button("Add expense") { showAddExpense = true }
+                        .buttonStyle(PrimaryButtonStyle())
+
+                    quickAddStripCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 28)
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle("Monthly Budget")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle("Budget")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     ProfileToolbarButton(activeProfileID: $activeProfileID)
@@ -314,79 +293,33 @@ struct ExpensesView: View {
 
     // MARK: - Card Sections
 
+    private func money(_ eur: Double) -> String {
+        MoneyFormatter.format(eur, currency: currency, eurToInr: marketService.eurInrRate)
+    }
+
     private var cashflowSummaryCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("MONTHLY INFLOW")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.6)
-                        .foregroundStyle(glassTheme.heroSecondaryInk)
-                    Text(MoneyFormatter.format(totalInflowEUR, currency: currency, eurToInr: marketService.eurInrRate))
-                        .font(.title3.bold().rounded())
-                        .foregroundStyle(SleekBluePalette.positiveGreen)
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.8)
-                        .lineLimit(1)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("MONTHLY OUTFLOW")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.6)
-                        .foregroundStyle(glassTheme.heroSecondaryInk)
-                    Text(MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate))
-                        .font(.title3.bold().rounded())
-                        .foregroundStyle(isDeficit ? (Color(hex: "#DC2626") ?? .red) : glassTheme.heroPrimaryInk)
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.8)
-                        .lineLimit(1)
-                }
-            }
-
-            Divider().overlay(glassTheme.heroDividerColor)
-
-            HStack {
-                Text(isDeficit ? "Monthly Deficit" : "Monthly Net Balance")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(glassTheme.heroPrimaryInk)
-                Spacer()
-                Text(MoneyFormatter.format(netCashflowEUR, currency: currency, eurToInr: marketService.eurInrRate))
-                    .font(.subheadline.bold())
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background((isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen).opacity(0.14), in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .stroke((isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen).opacity(0.35), lineWidth: 1)
-                    )
-                    .foregroundStyle(isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
-                    .monospacedDigit()
-            }
-
-            if isDeficit {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(glassTheme.mainColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Warning: Outflow Exceeds Inflow")
-                            .font(.caption.bold())
-                            .foregroundStyle(glassTheme.mainColor)
-                        Text("Your monthly expenses, investments & credit EMIs exceed your monthly income by \(MoneyFormatter.format(abs(netCashflowEUR), currency: currency, eurToInr: marketService.eurInrRate)).")
-                            .font(.caption2)
-                            .foregroundStyle(glassTheme.heroSecondaryInk)
-                    }
-                }
-                .padding(10)
-                .glassInset(theme: glassTheme, cornerRadius: 12)
-            }
-
-            Label("Quarterly, half-yearly & yearly items normalized to monthly equivalents", systemImage: "calendar.badge.clock")
+        VStack(alignment: .leading, spacing: 8) {
+            Text(isDeficit ? "Over budget this month" : "Left this month")
+                .font(.footnote)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
+            Text(money(abs(netCashflowEUR)))
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .foregroundStyle(isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
+                .monospacedDigit()
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            SegmentBar(segments: [
+                BarSegment(value: totalOutflowEUR, color: isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.darkBlueInk),
+                BarSegment(value: max(0, netCashflowEUR), color: SleekBluePalette.borderBlue)
+            ], height: 10)
+            Text("\(money(totalOutflowEUR)) planned of \(money(totalInflowEUR)) income")
+                .font(.footnote)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
+            Text("Quarterly and yearly items are counted per month.")
                 .font(.caption2)
-                .foregroundStyle(glassTheme.heroMutedInk)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
         }
-        .padding(18)
-        .glassHero(theme: glassTheme, cornerRadius: 24)
+        .card()
     }
 
     private var quickAddStripCard: some View {
@@ -563,65 +496,52 @@ struct ExpensesView: View {
         let syncedExtra = extraSyncedAmountEUR(for: cat)
         let catSum = baseSum + syncedExtra
 
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(cat.swiftUIColor.opacity(0.16))
-                        .frame(width: 34, height: 34)
-                    Image(systemName: cat.symbolName)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(cat.swiftUIColor)
-                }
+        let isOpen = expandedCategories.contains(cat.id)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 12) {
+            Button {
+                if isOpen { expandedCategories.remove(cat.id) } else { expandedCategories.insert(cat.id) }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: cat.symbolName)
+                        .foregroundStyle(cat.swiftUIColor)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(cat.name)
-                            .font(.subheadline.bold())
-                            .lineLimit(1)
-                        if cat.isInvestmentCategory {
-                            Text("INVESTMENT")
-                                .font(.system(size: 8, weight: .black))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(SleekBluePalette.positiveGreen.opacity(0.16), in: Capsule())
-                                .foregroundStyle(SleekBluePalette.positiveGreen)
-                        }
+                            .font(.subheadline.weight(.semibold))
+                        Text("\(catItems.count) item\(catItems.count == 1 ? "" : "s")\(syncedExtra > 0 ? " and mortgage" : "")")
+                            .font(.caption)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                     }
-                    Text("\(catItems.count) item\(catItems.count == 1 ? "" : "s")")
-                        .font(.caption2)
+                    Spacer()
+                    Text(money(catSum))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(cat.isInvestmentCategory ? SleekBluePalette.positiveGreen : SleekBluePalette.darkBlueInk)
+                        .monospacedDigit()
+                    Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+                        .font(.caption)
                         .foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
-
-                Spacer()
-
-                Text(MoneyFormatter.format(catSum, currency: currency, eurToInr: marketService.eurInrRate))
-                    .font(.subheadline.bold())
-                    .monospacedDigit()
-
-                Button {
-                    editingCategory = cat
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.caption.bold())
-                        .padding(7)
-                        .background(Color(.tertiarySystemFill), in: Circle())
-                }
-                .buttonStyle(.plain)
-
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Edit Category") { editingCategory = cat }
                 if categories.count > 1 {
-                    Button {
-                        categoryPendingDelete = cat
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.caption.bold())
-                            .foregroundStyle(SleekBluePalette.negativeRed)
-                            .padding(7)
-                            .background(SleekBluePalette.negativeRed.opacity(0.10), in: Circle())
-                    }
-                    .buttonStyle(.plain)
+                    Button("Remove Category", role: .destructive) { categoryPendingDelete = cat }
                 }
             }
+
+            if isOpen {
+                HStack {
+                    Button("Edit category") { editingCategory = cat }
+                    Spacer()
+                    if categories.count > 1 {
+                        Button("Remove category", role: .destructive) { categoryPendingDelete = cat }
+                    }
+                }
+                .font(.footnote.weight(.semibold))
 
             if cat.id == CategoryDefinition.investmentSyncTarget(in: categories) && houseCreditPrincipalEUR > 0 {
                 HStack {
@@ -671,9 +591,9 @@ struct ExpensesView: View {
                     onDelete: { deleteExpenseItem(item) }
                 )
             }
+            }
         }
-        .padding(16)
-        .glassPanel(theme: glassTheme, cornerRadius: 22)
+        .card()
     }
 }
 

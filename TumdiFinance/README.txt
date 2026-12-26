@@ -152,3 +152,22 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v50 Build Fix: Updated FinancialTotalsService.computeMonthlySummary to use IncomeItem.monthlyAmountEUR.
 
 - v51 Build Fix: Marked MacroTimelineEvent nonisolated and restored r1M binding used in peerMomentumEst inside MacroAnalysisService.swift.
+
+- v52 (not yet built or tested):
+  * Face ID: added the missing usage description; lock screen covers sheets and the app switcher; changing the lock needs authentication.
+  * Hide Balances now masks all formatted amounts; eye button on Home.
+  * Onboarding: nothing is preloaded; sample data is optional and removable under More.
+  * One shared source for budget, wealth and retirement totals (FinancialTotalsService).
+  * Net worth snapshot model and remaining snapshot logic removed; health score rescaled to 100 without it.
+  * Performance: market data is downloaded and parsed off the main thread, only when stale; monthly history at most daily per launch.
+  * EUR/INR from the ECB reference rate (api.frankfurter.dev), Yahoo as fallback. Index prices still from Yahoo.
+  * UI: no double navigation bars under More, Dynamic Type, dark-mode colour fixes.
+  * Large files split by responsibility. Unit tests rewritten (run with Cmd+U).
+
+- v53 Redesign (not yet built or tested):
+  * Home: net worth, one bar for where this month's income goes, one next step, and what you own.
+  * Budget: what is left comes first; categories are a list that opens to show entries.
+  * Markets: first instrument with a one-year line; tap any instrument for price, range and returns.
+  * Plan: share of the retirement goal covered comes first; all sliders and scenarios kept.
+  * Flat cards on a cream or charcoal canvas; header bar matches the background.
+  * Home and Plan share one retirement calculation (RetirementPlan).

@@ -12,73 +12,48 @@ struct IndicesView: View {
     @Binding var activeProfileID: String
     @State private var showIndexPicker = false
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    // FX & Refresh Status Tile
-                    VStack(spacing: 8) {
-                        HStack {
-                            Label("Live FX: 1 EUR = INR", systemImage: "arrow.left.arrow.right")
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Text(marketService.hasLiveFX ? String(format: "₹%.2f", marketService.eurInrRate) : "N/A")
-                                .font(.headline.bold())
-                                .monospacedDigit()
-                        }
-                        Divider()
-                        HStack {
-                            Label("Last Refresh", systemImage: "clock.arrow.circlepath")
-                                .font(.caption)
-                                .foregroundStyle(SleekBluePalette.navyMutedInk)
-                            Spacer()
-                            if let updated = marketService.lastUpdated {
-                                Text(updated.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
-                            } else {
-                                Text("Cached / Not yet refreshed")
-                                    .font(.caption)
-                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
-                            }
-                            Button {
-                                Task {
-                                    await marketService.refreshLiveQuotes(force: true)
-                                }
-                            } label: {
-                                if marketService.isLoading {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                        .font(.caption.bold())
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Refresh now")
+    @State private var expandedSymbol: String?
+
+    private func instrumentCard(_ idx: WorldIndexSnapshot, isHero: Bool) -> some View {
+        let isOpen = expandedSymbol == idx.symbol
+        let change = idx.oneYearReturnPct
+        let changeText = change.map { String(format: "%+.1f%%", $0) } ?? "N/A"
+        let changeColor = change.map { $0 >= 0 ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed }
+            ?? SleekBluePalette.navyMutedInk
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                expandedSymbol = isOpen ? nil : idx.symbol
+            } label: {
+                if isHero {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(idx.name), past year")
+                            .font(.subheadline.weight(.bold))
+                        Text(changeText)
+                            .font(.system(.title, design: .rounded, weight: .bold))
+                            .foregroundStyle(changeColor)
+                        if let spark = idx.spark, spark.count > 1 {
+                            Sparkline(values: spark, color: changeColor)
                         }
                     }
-                    .foregroundStyle(glassTheme.heroPrimaryInk)
-                    .padding(16)
-                    .glassHero(theme: glassTheme, cornerRadius: 22)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                } else {
+                    ValueRow(title: idx.name, subtitle: idx.region, value: changeText, valueColor: changeColor)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows price, 52-week range and long-term returns")
 
-                    // Section Header + Manage Button
-                    HStack {
-                        Text("Indices & ETCs (\(marketService.indices.count)/\(MarketDataService.maxSelectedIndices))")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(SleekBluePalette.navyMutedInk)
-                        Spacer()
-                        Button {
-                            showIndexPicker = true
-                        } label: {
-                            Label("Choose Indices & ETCs", systemImage: "slider.horizontal.3")
-                                .font(.caption.bold())
-                        }
-                    }
-                    .padding(.horizontal, 4)
+            if isOpen {
+                Divider()
+                instrumentDetail(idx)
+            }
+        }
+        .card()
+    }
 
-                    // Individual Tile per Index or ETC
-                    ForEach(marketService.indices) { idx in
+    private func instrumentDetail(_ idx: WorldIndexSnapshot) -> some View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -86,7 +61,7 @@ struct IndicesView: View {
                                         Text(idx.name)
                                             .font(.headline.bold())
                                         Text(idx.kind == .etc ? "ETC" : "INDEX")
-                                            .font(.system(size: 9, weight: .bold))
+                                            .font(.system(.caption2, weight: .bold))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background((idx.kind == .etc ? Color.amber : Color.blue).opacity(0.16), in: Capsule())
@@ -138,11 +113,79 @@ struct IndicesView: View {
                                 ReturnBadge(label: "30Y", value: idx.cagr30Y)
                             }
                         }
-                        .padding(14)
-                        .glassPanel(theme: glassTheme, cornerRadius: 18)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    // Section Header + Manage Button
+                    HStack {
+                        Text("Indices & ETCs (\(marketService.indices.count)/\(MarketDataService.maxSelectedIndices))")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
+                        Spacer()
+                        Button {
+                            showIndexPicker = true
+                        } label: {
+                            Label("Choose Indices & ETCs", systemImage: "slider.horizontal.3")
+                                .font(.caption.bold())
+                        }
+                    }
+                    .padding(.horizontal, 4)
+
+                    ForEach(marketService.indices) { idx in
+                        instrumentCard(idx, isHero: idx.symbol == marketService.indices.first?.symbol)
                     }
 
-                    Text("Market data source: Yahoo Finance (chart API)")
+
+                    // FX & Refresh Status Tile
+                    VStack(spacing: 8) {
+                        HStack {
+                            Label("Live FX: 1 EUR = INR", systemImage: "arrow.left.arrow.right")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text(marketService.hasLiveFX ? String(format: "₹%.2f", marketService.eurInrRate) : "N/A")
+                                .font(.headline.bold())
+                                .monospacedDigit()
+                        }
+                        Divider()
+                        HStack {
+                            Label("Last Refresh", systemImage: "clock.arrow.circlepath")
+                                .font(.caption)
+                                .foregroundStyle(SleekBluePalette.navyMutedInk)
+                            Spacer()
+                            if let updated = marketService.lastUpdated {
+                                Text(updated.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
+                            } else {
+                                Text("Cached / Not yet refreshed")
+                                    .font(.caption)
+                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
+                            }
+                            Button {
+                                Task {
+                                    await marketService.refreshLiveQuotes(force: true)
+                                }
+                            } label: {
+                                if marketService.isLoading {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.caption.bold())
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Refresh now")
+                        }
+                    }
+                    .foregroundStyle(glassTheme.heroPrimaryInk)
+                    .padding(16)
+                    .glassHero(theme: glassTheme, cornerRadius: 22)
+
+                    Text("Prices: Yahoo Finance. EUR/INR: European Central Bank.")
                         .font(.caption2)
                         .foregroundStyle(.secondary.opacity(0.8))
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -156,8 +199,8 @@ struct IndicesView: View {
             .refreshable {
                 await marketService.refreshLiveQuotes(force: true)
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle("Indices & ETCs")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle("Markets")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     ProfileToolbarButton(activeProfileID: $activeProfileID)

@@ -7,7 +7,7 @@ struct ContentView: View {
     @AppStorage("appCurrency") private var currencyRaw: String = AppCurrency.eur.rawValue
     @AppStorage("activeProfileID") private var activeProfileID: String = ""
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding: Bool = false
-    @AppStorage("faceIDLockEnabled") private var faceIDLockEnabled: Bool = false
+    @AppStorage(SecurityManager.enabledKey) private var faceIDLockEnabled: Bool = false
     @AppStorage("hideBalances") private var hideBalances: Bool = false
     @AppStorage("appColorSchemePreference") private var colorSchemePref: String = "system"
 
@@ -32,13 +32,16 @@ struct ContentView: View {
                         hasCompletedOnboarding = true
                     },
                     onTrySampleData: {
-                        LaunchDummySeedData.populateIfNeeded(context: modelContext)
+                        let profiles = (try? modelContext.fetch(FetchDescriptor<UserProfile>())) ?? []
+                        if let profile = LaunchDummySeedData.resolveActiveProfile(profiles: profiles, activeProfileID: activeProfileID) {
+                            LaunchDummySeedData.loadSampleData(for: profile.id, context: modelContext)
+                        }
                         hasCompletedOnboarding = true
                     }
                 )
             } else {
                 TabView(selection: $selectedTab) {
-                    OverviewView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
+                    OverviewView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID, selectedTab: $selectedTab)
                         .tabItem { Label("Home", systemImage: "house.fill") }
                         .tag(0)
 
@@ -56,6 +59,7 @@ struct ContentView: View {
 
                     MoreHubView(
                         marketService: marketService,
+                        securityManager: securityManager,
                         currencyRaw: $currencyRaw,
                         activeProfileID: $activeProfileID,
                         faceIDLockEnabled: $faceIDLockEnabled,
@@ -66,27 +70,17 @@ struct ContentView: View {
                     .tag(4)
                 }
                 .tint(SleekBluePalette.royalBlue)
+                // Every screen reformats its amounts when balances are hidden or shown.
+                .id(hideBalances)
+                // Larger text is supported up to the first accessibility size, so tables stay readable.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         }
         .preferredColorScheme(preferredScheme)
         .overlay {
-            if faceIDLockEnabled && !securityManager.isUnlocked {
-                VStack(spacing: 16) {
-                    Image(systemName: "faceid")
-                        .font(.system(size: 48))
-                        .foregroundStyle(SleekBluePalette.darkBlueInk)
-                    Text("MoneyPsychology Locked")
-                        .font(.headline)
-                        .foregroundStyle(SleekBluePalette.darkBlueInk)
-                    Button("Unlock with Face ID") {
-                        Task { await securityManager.authenticateWithBiometrics() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SleekBluePalette.royalBlue)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.ultraThinMaterial)
-                .ignoresSafeArea()
+            // Covers the first frame, before the lock window is up.
+            if faceIDLockEnabled && securityManager.needsUnlock {
+                SleekBluePalette.crispIceBlue.ignoresSafeArea()
             }
         }
         .onChange(of: currencyRaw) { _, new in
@@ -98,23 +92,22 @@ struct ContentView: View {
             Text("INR amounts use a placeholder rate of 98.50 until a live rate loads.")
         }
         .task {
-            if faceIDLockEnabled {
-                securityManager.lockIfEnabled(faceIDEnabled: true)
-                await securityManager.authenticateWithBiometrics()
-            }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            await marketService.refreshLiveQuotes(force: true)
+            securityManager.didBecomeActive()
+            // Show cached prices first; download only when they are old.
+            try? await Task.sleep(nanoseconds: 600_000_000)
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 900_000_000_000)
-                guard !Task.isCancelled else { break }
                 await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
+                try? await Task.sleep(nanoseconds: 900_000_000_000)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            securityManager.lockIfEnabled(faceIDEnabled: faceIDLockEnabled)
+            securityManager.didEnterBackground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            securityManager.willResignActive()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            securityManager.didBecomeActive()
             Task {
                 await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
             }
@@ -123,7 +116,10 @@ struct ContentView: View {
 }
 
 struct MoreHubView: View {
+    @Environment(\.modelContext) private var modelContext
     @ObservedObject var marketService: MarketDataService
+    @ObservedObject var securityManager: SecurityManager
+    @State private var confirmRemoveSamples = false
     @Binding var currencyRaw: String
     @Binding var activeProfileID: String
     @Binding var faceIDLockEnabled: Bool
@@ -152,12 +148,21 @@ struct MoreHubView: View {
                 }
 
                 Section("Privacy & Security") {
-                    Toggle(isOn: $faceIDLockEnabled) {
+                    Toggle(isOn: Binding(get: { faceIDLockEnabled }, set: { setLock($0) })) {
                         Label("Lock with Face ID", systemImage: "faceid")
+                    }
+                    if let message = securityManager.message {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     Toggle(isOn: $hideBalances) {
                         Label("Hide Balances", systemImage: hideBalances ? "eye.slash.fill" : "eye.fill")
                     }
+                }
+
+                Section("Data") {
+                    Button("Remove Sample Data", role: .destructive) { confirmRemoveSamples = true }
                 }
 
                 Section("Appearance") {
@@ -170,6 +175,23 @@ struct MoreHubView: View {
                 }
             }
             .navigationTitle("More")
+            .confirmationDialog("Remove all sample data?", isPresented: $confirmRemoveSamples, titleVisibility: .visible) {
+                Button("Remove Sample Data", role: .destructive) {
+                    LaunchDummySeedData.removeSampleData(context: modelContext)
+                }
+            } message: {
+                Text("Entries marked as sample data are deleted in all profiles. Your own entries stay.")
+            }
+        }
+    }
+
+    /// Changing the lock needs the device owner, both to turn it on and off.
+    private func setLock(_ enabled: Bool) {
+        Task {
+            let reason = enabled ? "Turn on the app lock." : "Turn off the app lock."
+            if await securityManager.authenticate(reason: reason) {
+                faceIDLockEnabled = enabled
+            }
         }
     }
 }

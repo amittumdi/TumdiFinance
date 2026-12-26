@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import Charts
 
 struct OverviewView: View {
     @Environment(\.modelContext) private var context
@@ -12,7 +11,6 @@ struct OverviewView: View {
     }
 
     @Query(sort: \UserProfile.name) private var profiles: [UserProfile]
-    @Query(sort: \NetWorthSnapshot.recordedAt) private var allSnapshots: [NetWorthSnapshot]
     @Query(sort: \IncomeItem.title) private var allIncomes: [IncomeItem]
     @Query(sort: \CategoryDefinition.sortOrder) private var allCategories: [CategoryDefinition]
     @Query(sort: \ExpenseItem.title) private var allExpenses: [ExpenseItem]
@@ -22,7 +20,9 @@ struct OverviewView: View {
     @ObservedObject var marketService: MarketDataService
     @Binding var currencyRaw: String
     @Binding var activeProfileID: String
+    @Binding var selectedTab: Int
 
+    @AppStorage("hideBalances") private var hideBalances = false
     @State private var showAddPillar = false
     @State private var editingPillar: WealthPillar?
 
@@ -45,85 +45,32 @@ struct OverviewView: View {
         AppCurrency(rawValue: currencyRaw) ?? .eur
     }
 
-    private var totalIncomeEUR: Double {
-        incomes.reduce(0) { $0 + $1.monthlyAmountEUR }
+    private var totals: BudgetTotals {
+        BudgetTotals(incomes: incomes, expenses: expenses, categories: categories, loans: loans, pillars: pillars)
     }
-
-    private var nonHouseCredits: [LoanItem] {
-        loans.filter { !$0.isHouseCredit }
-    }
-
-    private var houseCredits: [LoanItem] {
-        loans.filter { $0.isHouseCredit }
-    }
-
-    private var nonHouseCreditEMIsEUR: Double {
-        nonHouseCredits.reduce(0) { $0 + $1.standardEMIAllocationEUR }
-    }
-
-    private var houseCreditInterestEUR: Double {
-        houseCredits.reduce(0) { $0 + $1.houseExpenseAllocationEUR }
-    }
-
-    private var houseCreditPrincipalEUR: Double {
-        houseCredits.reduce(0) { $0 + $1.investmentAllocationEUR }
-    }
-
-    private var totalOutflowEUR: Double {
-        expenses.reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
-            + nonHouseCreditEMIsEUR + houseCreditInterestEUR + houseCreditPrincipalEUR
-    }
-
-    private var netCashflowEUR: Double {
-        totalIncomeEUR - totalOutflowEUR
-    }
-
-    private var investmentTotalEUR: Double {
-        let ids = Set(categories.filter { $0.isInvestmentCategory }.map(\.id))
-        return expenses
-            .filter { ids.contains($0.categoryId) }
-            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR } + houseCreditPrincipalEUR
-    }
-
-    private var savingsRatePct: Double {
-        totalIncomeEUR > 0 ? (investmentTotalEUR / totalIncomeEUR) * 100.0 : 0
-    }
-
-    private var totalGrossWealthEUR: Double {
-        pillars.reduce(0) { $0 + $1.currentValueEUR }
-    }
-
-    private var totalDebtEUR: Double {
-        loans.reduce(0) { $0 + $1.currentRemainingBalanceEUR }
-    }
-
-    private var netWorthEUR: Double {
-        totalGrossWealthEUR - totalDebtEUR
-    }
-
-    private struct CashflowComparisonPoint: Identifiable {
-        let id = UUID()
-        let label: String
-        let amountEUR: Double
-        let color: Color
-    }
-
-    private var cashflowChartData: [CashflowComparisonPoint] {
-        [
-            CashflowComparisonPoint(label: "Monthly Inflow", amountEUR: totalIncomeEUR, color: SleekBluePalette.positiveGreen),
-            CashflowComparisonPoint(label: "Monthly Outflow", amountEUR: totalOutflowEUR, color: totalOutflowEUR > totalIncomeEUR ? SleekBluePalette.negativeRed : AppTheme.slateBlue)
-        ]
-    }
+    private var nonHouseCredits: [LoanItem] { loans.filter { !$0.isHouseCredit } }
+    private var houseCredits: [LoanItem] { loans.filter { $0.isHouseCredit } }
+    private var totalIncomeEUR: Double { totals.incomeEUR }
+    private var nonHouseCreditEMIsEUR: Double { totals.otherLoanPaymentsEUR }
+    private var houseCreditInterestEUR: Double { totals.mortgageInterestEUR }
+    private var houseCreditPrincipalEUR: Double { totals.mortgagePrincipalEUR }
+    private var totalOutflowEUR: Double { totals.outflowEUR }
+    private var netCashflowEUR: Double { totals.netCashflowEUR }
+    private var investmentTotalEUR: Double { totals.investmentEUR }
+    private var savingsRatePct: Double { totals.investmentRatePct }
+    private var totalGrossWealthEUR: Double { totals.grossWealthEUR }
+    private var totalDebtEUR: Double { totals.debtEUR }
+    private var netWorthEUR: Double { totals.netWorthEUR }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 12) {
                     SampleDataWarningBanner(sampleCount: sampleItemCount)
-                    heroWealthCard
-                    monthlyCashflowComparisonCard
-                    wealthAllocationCard
-                    monthlyOutflowMixCard
+                    netWorthHeader
+                    moneyFlowCard
+                    nextStepCard
+                    wealthCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -132,11 +79,19 @@ struct OverviewView: View {
                 glassTheme.ambientGlassGradient
                     .ignoresSafeArea()
             )
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle("Overview")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle("Home")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     ProfileToolbarButton(activeProfileID: $activeProfileID)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        hideBalances.toggle()
+                    } label: {
+                        Image(systemName: hideBalances ? "eye.slash" : "eye")
+                    }
+                    .accessibilityLabel(hideBalances ? "Show balances" : "Hide balances")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     CurrencyToggleButton(currencyRaw: $currencyRaw)
@@ -188,196 +143,140 @@ struct OverviewView: View {
         }
     }
 
-    private var heroWealthCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(AppTheme.warmAmber)
-                            .frame(width: 7, height: 7)
-                        Text("TOTAL GROSS WEALTH")
-                            .font(.caption2.weight(.bold))
-                            .tracking(1.0)
-                            .foregroundStyle(glassTheme.heroSecondaryInk)
-                    }
-                    Text(MoneyFormatter.format(totalGrossWealthEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(glassTheme.heroPrimaryInk)
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.72)
-                        .lineLimit(1)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("NET WORTH")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.8)
-                        .foregroundStyle(glassTheme.heroSecondaryInk)
-                    Text(MoneyFormatter.format(netWorthEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                        .font(.headline.bold())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(glassTheme.accentBadgeBg, in: Capsule())
-                        .foregroundStyle(glassTheme.accentBadgeInk)
-                        .monospacedDigit()
-                }
-            }
-
-            HStack(spacing: 10) {
-                HeroMetricChip(
-                    icon: "arrow.down.right.circle.fill",
-                    label: "Total Debt",
-                    value: MoneyFormatter.format(totalDebtEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                    accent: AppTheme.warmAmber
-                )
-                HeroMetricChip(
-                    icon: "chart.line.uptrend.xyaxis.circle.fill",
-                    label: "Invested / mo",
-                    value: MoneyFormatter.format(investmentTotalEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0),
-                    accent: SleekBluePalette.positiveGreen
-                )
-                HeroMetricChip(
-                    icon: "sparkles",
-                    label: "Savings Rate",
-                    value: String(format: "%.1f%%", savingsRatePct),
-                    accent: AppTheme.slateBlue
-                )
-            }
-        }
-        .padding(20)
-        .glassHero(theme: glassTheme, cornerRadius: 26)
+    private func money(_ eur: Double) -> String {
+        MoneyFormatter.format(eur, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0)
     }
 
-    private var monthlyCashflowComparisonCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Monthly Inflow vs. Outflow")
-                        .font(.headline.bold())
-                    Text("Live-synced with Monthly tab")
-                        .font(.caption)
-                        .foregroundStyle(SleekBluePalette.navyMutedInk)
-                }
-                Spacer()
-                let isDeficit = totalOutflowEUR > totalIncomeEUR
-                Text(isDeficit ? "Deficit" : "Surplus")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background((isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen).opacity(0.14), in: Capsule())
-                    .foregroundStyle(isDeficit ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
-            }
-
-            Chart(cashflowChartData) { item in
-                BarMark(
-                    x: .value("Type", item.label),
-                    y: .value("Amount", item.amountEUR)
-                )
-                .foregroundStyle(item.color.gradient)
-                .cornerRadius(10)
-                .annotation(position: .top) {
-                    Text(MoneyFormatter.format(item.amountEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                        .font(.caption.bold())
-                        .monospacedDigit()
-                        .foregroundStyle(SleekBluePalette.darkBlueInk)
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading) { value in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3]))
-                    AxisValueLabel {
-                        if let raw = value.as(Double.self) {
-                            Text(MoneyFormatter.format(raw, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                                .font(.caption2)
-                        }
-                    }
-                }
-            }
-            .frame(height: 195)
-
-            Divider()
-
-            HStack {
-                let incFmt = MoneyFormatter.format(totalIncomeEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2)
-                Text("Inflow: \(incFmt)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(SleekBluePalette.positiveGreen)
-                    .monospacedDigit()
-                Spacer()
-                let outFmt = MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2)
-                Text("Outflow: \(outFmt)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? SleekBluePalette.negativeRed : .primary)
-                    .monospacedDigit()
-            }
-
-            HStack {
-                Text(totalOutflowEUR > totalIncomeEUR ? "Monthly Deficit" : "Monthly Net Balance")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(MoneyFormatter.format(netCashflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 2))
-                    .font(.subheadline.bold())
-                    .foregroundStyle(totalOutflowEUR > totalIncomeEUR ? SleekBluePalette.negativeRed : SleekBluePalette.positiveGreen)
-                    .monospacedDigit()
-            }
+    private var netWorthHeader: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Net worth")
+                .font(.footnote)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
+            Text(money(netWorthEUR))
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            Text("\(money(totalGrossWealthEUR)) owned, \(money(totalDebtEUR)) owed")
+                .font(.footnote)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
         }
-        .padding(18)
-        .glassPanel(theme: glassTheme, cornerRadius: 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
     }
 
-    private var wealthAllocationCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private struct FlowPart: Identifiable {
+        var id: String { name }
+        let name: String
+        let eur: Double
+        let color: Color
+    }
+
+    private var flowParts: [FlowPart] {
+        let hobbyIDs = Set(categories.filter { $0.name.lowercased().contains("hobbi") }.map(\.id))
+        let investmentIDs = Set(categories.filter { $0.isInvestmentCategory }.map(\.id))
+        let hobbies = expenses
+            .filter { !investmentIDs.contains($0.categoryId) }
+            .filter { hobbyIDs.contains($0.categoryId) || $0.title.lowercased().contains("hobbi")
+                || $0.categoryNameSnapshot.lowercased().contains("hobbi") }
+            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
+        let living = max(0, totals.expenseEntriesEUR - totals.plannedInvestmentsEUR - hobbies)
+        return [
+            FlowPart(name: "Bills and living", eur: living, color: AppTheme.mistBlue),
+            FlowPart(name: "Hobbies", eur: hobbies, color: AppTheme.coolMuted),
+            FlowPart(name: "Loans", eur: nonHouseCreditEMIsEUR + houseCreditInterestEUR, color: AppTheme.bronze),
+            FlowPart(name: "Invested", eur: investmentTotalEUR, color: SleekBluePalette.positiveGreen),
+            FlowPart(name: "Left to use", eur: max(0, netCashflowEUR), color: SleekBluePalette.borderBlue)
+        ].filter { $0.eur > 0 }
+    }
+
+    private var moneyFlowCard: some View {
+        let base = max(totalIncomeEUR, totalOutflowEUR)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Where this month’s \(money(totalIncomeEUR)) goes")
+                .font(.subheadline.weight(.bold))
+            SegmentBar(segments: flowParts.map { BarSegment(value: $0.eur, color: $0.color) }, height: 26)
+            ForEach(flowParts) { part in
+                Divider()
+                ValueRow(dot: part.color, title: part.name,
+                         subtitle: base > 0 ? String(format: "%.0f%%", part.eur / base * 100) : nil,
+                         value: money(part.eur))
+            }
+            if netCashflowEUR < 0 {
+                Text("Over budget by \(money(-netCashflowEUR))")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(SleekBluePalette.negativeRed)
+            }
+        }
+        .card()
+    }
+
+    private var retirementPlan: RetirementPlan? {
+
+        guard let p = LaunchDummySeedData.resolveActiveProfile(profiles: profiles, activeProfileID: activeProfileID),
+              let age = p.currentAge else { return nil }
+        let latest = Double(max(age, p.officialRetirementAge))
+        return RetirementPlan(
+            currentAge: age, retirementAge: min(max(p.retirementAge, Double(age)), latest),
+            lifeExpectancy: p.lifeExpectancy, monthlyNeedTodayEUR: p.monthlyNeedTodayEUR,
+            preReturnPct: p.preReturnPct, postReturnPct: p.postReturnPct, inflationPct: p.inflationPct,
+            liquidEUR: totals.liquidWealthEUR, monthlyInvestmentEUR: totals.plannedInvestmentsEUR)
+    }
+
+    private var nextStep: (text: String, button: String, tab: Int) {
+        if totalIncomeEUR <= 0 {
+            return ("Add your monthly income to see what is left each month.", "Open budget", 1)
+        }
+        if netCashflowEUR < 0 {
+            return ("You spend \(money(-netCashflowEUR)) more than you earn each month.", "Open budget", 1)
+        }
+        if let gap = retirementPlan?.monthlyGapEUR, gap > 0 {
+            return ("Investing \(money(gap)) more each month would close your retirement gap.", "See the plan", 3)
+        }
+        return ("Your current investing covers your retirement goal.", "See the plan", 3)
+    }
+
+    private var nextStepCard: some View {
+        let step = nextStep
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Your next step")
+                .font(.subheadline.weight(.bold))
+            Text(step.text)
+                .font(.footnote)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
+            Button(step.button) { selectedTab = step.tab }
+                .buttonStyle(PrimaryButtonStyle())
+        }
+        .card()
+    }
+
+    private func color(for pillar: WealthPillar) -> Color {
+        let palette = [SleekBluePalette.positiveGreen, AppTheme.bronze, AppTheme.warmAmber,
+                       AppTheme.coolMuted, AppTheme.slateBlue, AppTheme.mistBlue]
+        let index = pillars.firstIndex { $0.id == pillar.id } ?? 0
+        return palette[index % palette.count]
+    }
+
+    private var wealthCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Wealth Allocation")
-                        .font(.headline.bold())
-                    Text("Investments, Pensions, Real Estate & Cash")
-                        .font(.caption)
-                        .foregroundStyle(SleekBluePalette.navyMutedInk)
-                }
+                Text("What you own")
+                    .font(.subheadline.weight(.bold))
                 Spacer()
                 Button {
                     showAddPillar = true
                 } label: {
                     Label("Add", systemImage: "plus")
-                        .font(.caption.bold())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.slateBlue.opacity(0.16), in: Capsule())
-                        .foregroundStyle(AppTheme.slateBlue)
+                        .font(.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
                 }
             }
-
             if pillars.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "building.columns")
-                        .font(.title2)
-                        .foregroundStyle(SleekBluePalette.navyMutedInk)
-                    Text("No wealth positions added yet")
-                        .font(.subheadline.weight(.medium))
-                    Text("Tap + Add to include your investment portfolio, pension position, house valuation, or cash.")
-                        .font(.caption)
-                        .foregroundStyle(SleekBluePalette.navyMutedInk)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
+                Text("Add your investments, pension, property or cash to see your net worth.")
+                    .font(.footnote)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
             } else {
-                Chart(pillars) { pillar in
-                    SectorMark(
-                        angle: .value("Value", max(0, pillar.currentValueEUR)),
-                        innerRadius: .ratio(0.64),
-                        angularInset: 2.5
-                    )
-                    .foregroundStyle(by: .value("Position", pillar.name))
-                    .cornerRadius(6)
-                }
-                .chartLegend(position: .bottom, spacing: 10)
-                .frame(height: 230)
-
-                Divider()
-
+                SegmentBar(segments: pillars.map { BarSegment(value: $0.currentValueEUR, color: color(for: $0)) })
                 VStack(spacing: 10) {
                     ForEach(pillars) { pillar in
                         SwipeToDeleteContainer(
@@ -392,6 +291,9 @@ struct OverviewView: View {
                                 }
                             } label: {
                                 HStack(spacing: 12) {
+                                    Circle()
+                                        .fill(color(for: pillar))
+                                        .frame(width: 10, height: 10)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(pillar.name)
                                             .font(.subheadline.weight(.semibold))
@@ -435,161 +337,12 @@ struct OverviewView: View {
                 }
             }
         }
-        .padding(18)
-        .glassPanel(theme: glassTheme, cornerRadius: 24)
-    }
-
-    private struct OutflowPieSlice: Identifiable {
-        let id = UUID()
-        let name: String
-        let amountEUR: Double
-        let pct: Double
-        let color: Color
-    }
-
-    private var hobbiesOutflowEUR: Double {
-        let hobbyCategoryIds = Set(categories.filter { $0.name.lowercased().contains("hobbi") }.map(\.id))
-        return expenses
-            .filter { exp in
-                hobbyCategoryIds.contains(exp.categoryId) ||
-                exp.categoryNameSnapshot.lowercased().contains("hobbi") ||
-                exp.title.lowercased().contains("hobbi")
-            }
-            .reduce(0) { $0 + $1.monthlyNormalizedAmountEUR }
-    }
-
-    private var investmentsOutflowEUR: Double {
-        investmentTotalEUR
-    }
-
-    private var remainingExpensesOutflowEUR: Double {
-        max(0, totalOutflowEUR - investmentsOutflowEUR - hobbiesOutflowEUR)
-    }
-
-    private var outflowPieSlices: [OutflowPieSlice] {
-        let total = max(0, totalOutflowEUR)
-        let items: [(String, Double, Color)] = [
-            ("Investments", investmentsOutflowEUR, .blue),
-            ("Hobbies", hobbiesOutflowEUR, .orange),
-            ("Expenses", remainingExpensesOutflowEUR, AppTheme.slateBlue)
-        ]
-        return items.map { name, amt, col in
-            OutflowPieSlice(
-                name: name,
-                amountEUR: amt,
-                pct: total > 0 ? (amt / total) * 100.0 : 0,
-                color: col
-            )
-        }
-    }
-
-    private var monthlyOutflowMixCard: some View {
-        let slices = outflowPieSlices
-        let total = max(0, totalOutflowEUR)
-
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Monthly Outflow")
-                    .font(.headline.bold())
-                Spacer()
-                Text(MoneyFormatter.format(totalOutflowEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SleekBluePalette.navyMutedInk)
-                    .monospacedDigit()
-            }
-
-            if total <= 0 {
-                Text("No monthly outflow recorded yet.")
-                    .font(.caption)
-                    .foregroundStyle(SleekBluePalette.navyMutedInk)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .glassInset(theme: glassTheme, cornerRadius: 14)
-            } else {
-                Chart(slices) { slice in
-                    SectorMark(
-                        angle: .value("Amount", max(0.01, slice.amountEUR)),
-                        innerRadius: .ratio(0.45),
-                        angularInset: 2
-                    )
-                    .foregroundStyle(slice.color)
-                    .annotation(position: .overlay) {
-                        if slice.pct >= 5 {
-                            Text(String(format: "%.1f%%", slice.pct))
-                                .font(.caption2.bold())
-                                .foregroundStyle(.white)
-                                .monospacedDigit()
-                        }
-                    }
-                }
-                .frame(height: 190)
-
-                VStack(spacing: 8) {
-                    ForEach(slices) { slice in
-                        HStack(spacing: 10) {
-                            Circle()
-                                .fill(slice.color)
-                                .frame(width: 10, height: 10)
-                            Text(slice.name)
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Text(String(format: "%.1f%%", slice.pct))
-                                .font(.subheadline.bold())
-                                .foregroundStyle(slice.color)
-                                .monospacedDigit()
-                            Text(MoneyFormatter.format(slice.amountEUR, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0))
-                                .font(.caption)
-                                .foregroundStyle(SleekBluePalette.navyMutedInk)
-                                .monospacedDigit()
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .glassInset(theme: glassTheme, cornerRadius: 12)
-                    }
-                }
-            }
-        }
-        .padding(18)
-        .glassPanel(theme: glassTheme, cornerRadius: 24)
+        .card()
     }
 
 }
 
-private struct HeroMetricChip: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let icon: String
-    let label: String
-    let value: String
-    let accent: Color
 
-    private var chipTheme: GlassThemeEngine {
-        let spec = GlassTabSpec.spec(forTab: 0)
-        return GlassThemeEngine(mainHex: spec.mainHex, gradientBgHex: spec.gradientBgHex, colorScheme: colorScheme)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.caption2)
-                    .foregroundStyle(accent)
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(chipTheme.heroSecondaryInk)
-                    .lineLimit(1)
-            }
-            Text(value)
-                .font(.caption.bold())
-                .foregroundStyle(chipTheme.heroPrimaryInk)
-                .monospacedDigit()
-                .minimumScaleFactor(0.8)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .glassInset(theme: chipTheme, cornerRadius: 14)
-    }
-}
 
 private struct WealthPillarEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
