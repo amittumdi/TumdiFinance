@@ -137,6 +137,8 @@ final class MarketDataService: ObservableObject {
     @Published var eurInrRate: Double = 98.50
     @Published var isLoading = false
     @Published private(set) var hasLiveFX = false
+    @Published private(set) var fxAsOf: Date?
+    @Published private(set) var fxSource = ""
     @Published var lastUpdated: Date?
 
     private let cacheKeyIndices = "TumdiFinance_CachedIndices_v15"
@@ -164,6 +166,11 @@ final class MarketDataService: ObservableObject {
     }
 
     func refreshIfStale(maxAge: TimeInterval = MarketDataService.liveRefreshInterval) async {
+        // Cached prices from an older version have no chart line yet.
+        if lastLiveRefreshAt == nil && indices.contains(where: { $0.spark == nil }) {
+            await refreshLiveQuotes(force: true)
+            return
+        }
         let referenceDate = lastLiveRefreshAt ?? lastUpdated
         if let last = referenceDate, Date().timeIntervalSince(last) < maxAge, !indices.isEmpty {
             return
@@ -234,10 +241,7 @@ final class MarketDataService: ObservableObject {
         isLoading = true
         defer { isLoading = false }
 
-        if let latestFX = await fetchEURINR() {
-            self.eurInrRate = latestFX
-            self.hasLiveFX = true
-        }
+        await refreshFX()
 
         syncIndicesWithSelection()
         let symbolsToFetch = indices.map { $0.symbol }
@@ -298,16 +302,50 @@ final class MarketDataService: ObservableObject {
         saveCache()
     }
 
-    /// Official ECB reference rate (free, no key); Yahoo is the fallback.
-    private func fetchEURINR() async -> Double? {
-        struct Response: Decodable { let rates: [String: Double] }
-        if let url = URL(string: "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=INR"),
-           let (data, _) = try? await Self.fastSession.data(from: url),
-           let rate = (try? JSONDecoder().decode(Response.self, from: data))?.rates["INR"], rate > 0 {
-            return rate
+    /// Yahoo's live EUR/INR quote; the ECB daily reference rate only if Yahoo fails.
+    func refreshFX() async {
+        if let quote = await fetchYahooFX() {
+            eurInrRate = quote.rate
+            fxAsOf = quote.time
+            fxSource = "Yahoo Finance"
+        } else if let rate = await fetchECBFX() {
+            eurInrRate = rate
+            fxAsOf = nil
+            fxSource = "ECB daily rate"
+        } else {
+            return
         }
-        let series = await fetchDailyHistory(symbol: "EURINR=X", range: "5d")
-        return series?.regularMarketPrice
+        hasLiveFX = true
+        UserDefaults.standard.set(eurInrRate, forKey: cacheKeyFX)
+    }
+
+    private func fetchYahooFX() async -> (rate: Double, time: Date?)? {
+        struct Response: Decodable {
+            struct Chart: Decodable { let result: [Result]? }
+            struct Result: Decodable { let meta: Meta }
+            struct Meta: Decodable { let regularMarketPrice: Double?; let regularMarketTime: Double? }
+            let chart: Chart
+        }
+        for host in ["query1", "query2"] {
+            guard let url = URL(string: "https://\(host).finance.yahoo.com/v8/finance/chart/EURINR=X?interval=1m&range=1d") else { continue }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+            if let (data, _) = try? await Self.fastSession.data(for: request),
+               let meta = (try? JSONDecoder().decode(Response.self, from: data))?.chart.result?.first?.meta,
+               let rate = meta.regularMarketPrice, rate > 0 {
+                return (rate, meta.regularMarketTime.map { Date(timeIntervalSince1970: $0) })
+            }
+        }
+        return nil
+    }
+
+    private func fetchECBFX() async -> Double? {
+        struct Response: Decodable { let rates: [String: Double] }
+        guard let url = URL(string: "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=INR"),
+              let (data, _) = try? await Self.fastSession.data(from: url),
+              let rate = (try? JSONDecoder().decode(Response.self, from: data))?.rates["INR"], rate > 0
+        else { return nil }
+        return rate
     }
 
     private nonisolated struct PricePoint: Sendable {

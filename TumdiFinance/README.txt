@@ -171,3 +171,11 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * Plan: share of the retirement goal covered comes first; all sliders and scenarios kept.
   * Flat cards on a cream or charcoal canvas; header bar matches the background.
   * Home and Plan share one retirement calculation (RetirementPlan).
+
+- v54 (not yet built or tested):
+  * Fixed: Face ID usage description and unit test files restored to the project; test bundle ID corrected.
+  * Fixed: Home no longer says the plan is on track when the birth year is missing; editing a wealth position no longer rounds it.
+  * Markets: live EUR/INR from Yahoo (ECB daily rate only as fallback), refreshed every minute on the tab; a chart line on every instrument.
+  * Plan: corpus tile above monthly investing; presets inside Interactive Assumptions; stress simulator replaced by a historical Market Crash Simulator.
+  * "Analysis AI" replaced by History Analysis (daily prices; returns, falls, holding periods, year by year, S&P 500 comparison). Correlations, news, technical and Buy/Hold/Sell views removed.
+  * "On-Device AI Copilot" replaced by Money Check-up (five checks, what-if sliders, optional on-device explanation).

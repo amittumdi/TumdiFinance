@@ -230,7 +230,10 @@ struct OverviewView: View {
         if netCashflowEUR < 0 {
             return ("You spend \(money(-netCashflowEUR)) more than you earn each month.", "Open budget", 1)
         }
-        if let gap = retirementPlan?.monthlyGapEUR, gap > 0 {
+        guard let plan = retirementPlan else {
+            return ("Add your birth year in your profile to check your retirement plan.", "Open the plan", 3)
+        }
+        if case let gap = plan.monthlyGapEUR, gap > 0 {
             return ("Investing \(money(gap)) more each month would close your retirement gap.", "See the plan", 3)
         }
         return ("Your current investing covers your retirement goal.", "See the plan", 3)
@@ -383,8 +386,8 @@ private struct WealthPillarEditorSheet: View {
             _category = State(initialValue: p.category)
             let curDisp = currency == .eur ? p.currentValueEUR : p.currentValueEUR * eurToInr
             let projDisp = currency == .eur ? p.projected2030EUR : p.projected2030EUR * eurToInr
-            _currentValueStr = State(initialValue: String(format: "%.0f", curDisp))
-            _projected2030Str = State(initialValue: p.projected2030EUR > 0 ? String(format: "%.0f", projDisp) : "")
+            _currentValueStr = State(initialValue: String(format: "%.2f", curDisp))
+            _projected2030Str = State(initialValue: p.projected2030EUR > 0 ? String(format: "%.2f", projDisp) : "")
         } else {
             _name = State(initialValue: "")
             _category = State(initialValue: "Investments")

@@ -60,6 +60,7 @@ struct ContentView: View {
                     MoreHubView(
                         marketService: marketService,
                         securityManager: securityManager,
+                        selectedTab: $selectedTab,
                         currencyRaw: $currencyRaw,
                         activeProfileID: $activeProfileID,
                         faceIDLockEnabled: $faceIDLockEnabled,
@@ -119,6 +120,7 @@ struct MoreHubView: View {
     @Environment(\.modelContext) private var modelContext
     @ObservedObject var marketService: MarketDataService
     @ObservedObject var securityManager: SecurityManager
+    @Binding var selectedTab: Int
     @State private var confirmRemoveSamples = false
     @Binding var currencyRaw: String
     @Binding var activeProfileID: String
@@ -136,14 +138,14 @@ struct MoreHubView: View {
                         Label("Credits & Loans", systemImage: "creditcard.fill")
                     }
                     NavigationLink {
-                        AnalysisAIView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
+                        HistoryAnalysisView(watchlist: marketService.selectedSymbols)
                     } label: {
-                        Label("Analysis AI", systemImage: "waveform.path.ecg.rectangle.fill")
+                        Label("History Analysis", systemImage: "chart.xyaxis.line")
                     }
                     NavigationLink {
-                        OnDeviceAIView(marketService: marketService, currencyRaw: $currencyRaw, activeProfileID: $activeProfileID)
+                        MoneyCheckupView(marketService: marketService, currencyRaw: currencyRaw, activeProfileID: activeProfileID, selectedTab: $selectedTab)
                     } label: {
-                        Label("On-Device AI", systemImage: "cpu.fill")
+                        Label("Money Check-up", systemImage: "checklist")
                     }
                 }
 

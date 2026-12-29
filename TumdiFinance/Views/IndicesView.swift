@@ -12,40 +12,64 @@ struct IndicesView: View {
     @Binding var activeProfileID: String
     @State private var showIndexPicker = false
 
-    @State private var expandedSymbol: String?
+    @State private var selectedSymbol: String?
 
-    private func instrumentCard(_ idx: WorldIndexSnapshot, isHero: Bool) -> some View {
-        let isOpen = expandedSymbol == idx.symbol
+    private func instrumentCard(_ idx: WorldIndexSnapshot) -> some View {
+        let selected = selectedSymbol ?? marketService.indices.first?.symbol
+        let isSelected = selected == idx.symbol
         let change = idx.oneYearReturnPct
         let changeText = change.map { String(format: "%+.1f%%", $0) } ?? "N/A"
         let changeColor = change.map { $0 >= 0 ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed }
             ?? SleekBluePalette.navyMutedInk
+        let spark = idx.spark ?? []
 
         return VStack(alignment: .leading, spacing: 10) {
             Button {
-                expandedSymbol = isOpen ? nil : idx.symbol
+                selectedSymbol = idx.symbol
             } label: {
-                if isHero {
+                if isSelected {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(idx.name), past year")
                             .font(.subheadline.weight(.bold))
                         Text(changeText)
                             .font(.system(.title, design: .rounded, weight: .bold))
                             .foregroundStyle(changeColor)
-                        if let spark = idx.spark, spark.count > 1 {
-                            Sparkline(values: spark, color: changeColor)
+                        if spark.count > 1 {
+                            Sparkline(values: spark, color: changeColor, height: 96)
+                            HStack {
+                                Text("Low \(String(format: "%.2f", spark.min() ?? 0))")
+                                Spacer()
+                                Text("High \(String(format: "%.2f", spark.max() ?? 0))")
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 } else {
-                    ValueRow(title: idx.name, subtitle: idx.region, value: changeText, valueColor: changeColor)
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(idx.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                            Text(idx.region).font(.caption).foregroundStyle(SleekBluePalette.navyMutedInk)
+                        }
+                        Spacer()
+                        Sparkline(values: spark, color: changeColor, height: 28)
+                            .frame(width: 80)
+                        Text(changeText)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(changeColor)
+                            .monospacedDigit()
+                            .frame(minWidth: 64, alignment: .trailing)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows price, 52-week range and long-term returns")
+            .accessibilityHint("Shows the large chart, price and returns")
 
-            if isOpen {
+            if isSelected {
                 Divider()
                 instrumentDetail(idx)
             }
@@ -135,7 +159,7 @@ struct IndicesView: View {
                     .padding(.horizontal, 4)
 
                     ForEach(marketService.indices) { idx in
-                        instrumentCard(idx, isHero: idx.symbol == marketService.indices.first?.symbol)
+                        instrumentCard(idx)
                     }
 
 
@@ -146,8 +170,13 @@ struct IndicesView: View {
                                 .font(.subheadline.weight(.medium))
                             Spacer()
                             Text(marketService.hasLiveFX ? String(format: "₹%.2f", marketService.eurInrRate) : "N/A")
-                                .font(.headline.bold())
+                            if !marketService.fxSource.isEmpty {
+                                Text(marketService.fxAsOf.map { "\(marketService.fxSource), \($0.formatted(date: .omitted, time: .shortened))" } ?? marketService.fxSource)
+                                    .font(.caption2)
+                                    .foregroundStyle(SleekBluePalette.navyMutedInk)
+                                    .font(.headline.bold())
                                 .monospacedDigit()
+                        }
                         }
                         Divider()
                         HStack {
@@ -185,7 +214,7 @@ struct IndicesView: View {
                     .padding(16)
                     .glassHero(theme: glassTheme, cornerRadius: 22)
 
-                    Text("Prices: Yahoo Finance. EUR/INR: European Central Bank.")
+                    Text("Prices and EUR/INR: Yahoo Finance. Some exchanges are delayed.")
                         .font(.caption2)
                         .foregroundStyle(.secondary.opacity(0.8))
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -196,6 +225,13 @@ struct IndicesView: View {
                 .padding(.top, 10)
             }
             .background(glassTheme.ambientGlassGradient.ignoresSafeArea())
+            // Keeps the exchange rate current while this tab is open.
+            .task {
+                while !Task.isCancelled {
+                    await marketService.refreshFX()
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                }
+            }
             .refreshable {
                 await marketService.refreshLiveQuotes(force: true)
             }

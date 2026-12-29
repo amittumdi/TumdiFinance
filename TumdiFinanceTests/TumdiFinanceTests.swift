@@ -94,3 +94,35 @@ struct RetirementMathTests {
         #expect(FinancialTotalsService.requiredMonthlyContribution(gapEUR: -5, yearsToRetire: 10, preReturnPct: 6) == 0)
     }
 }
+
+@MainActor
+struct HistoryAndCrashTests {
+    private func bars(_ closes: [Double], daysApart: Double) -> [PriceBar] {
+        closes.enumerated().map {
+            PriceBar(date: Date(timeIntervalSince1970: Double($0.offset) * daysApart * 86_400), close: $0.element)
+        }
+    }
+
+    @Test("Biggest fall and recovery are found")
+    func drawdown() throws {
+        let stats = try #require(HistoryStats.make(bars: bars([100, 120, 60, 90, 130], daysApart: 100), years: nil))
+        #expect(abs(stats.worstFall.pct + 50) < 0.001)
+        #expect(stats.worstFall.recovered != nil)
+        #expect(abs(stats.totalReturnPct - 30) < 0.001)
+    }
+
+    @Test("A crash just before retirement cuts the value by its share in stocks")
+    func crashBeforeRetirement() throws {
+        let crash = try #require(CrashHistory.all.first { $0.id == "2007" })
+        let impact = CrashHistory.impact(of: crash, timing: .atRetirement, sharesPct: 50, liquidEUR: 100_000,
+                                         requiredCorpusEUR: 200_000, yearsToRetire: 0, preReturnPct: 6)
+        #expect(abs(impact.valueAtRetirementEUR - 71_600) < 0.01)
+    }
+
+    @Test("Loan payoff without interest")
+    func payoff() throws {
+        let result = try #require(MoneyCheckup.payoff(balance: 1_200, annualRate: 0, payment: 100))
+        #expect(result.months == 12)
+        #expect(MoneyCheckup.payoff(balance: 10_000, annualRate: 0.12, payment: 50) == nil)
+    }
+}

@@ -79,6 +79,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct Sparkline: View {
     let values: [Double]
     let color: Color
+    var height: CGFloat = 56
 
     var body: some View {
         GeometryReader { proxy in
@@ -94,7 +95,7 @@ struct Sparkline: View {
             }
             .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         }
-        .frame(height: 56)
+        .frame(height: height)
         .accessibilityHidden(true)
     }
 }
