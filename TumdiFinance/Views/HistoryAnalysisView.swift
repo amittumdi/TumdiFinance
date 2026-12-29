@@ -1,9 +1,10 @@
 import SwiftUI
 import Charts
 
-/// Facts from past daily prices for one instrument, next to the S&P 500.
+/// Facts from past daily prices for one instrument, next to its index and a competitor.
 struct HistoryAnalysisView: View {
-    let watchlist: [String]
+    /// Starting content of the saved list, until the person changes it.
+    let watchlist: [SavedInstrument]
 
     private enum Period: String, CaseIterable, Identifiable {
         case one = "1Y", three = "3Y", five = "5Y", ten = "10Y", twenty = "20Y", all = "All"
@@ -20,20 +21,61 @@ struct HistoryAnalysisView: View {
         }
     }
 
-    private static let benchmarkSymbol = "^GSPC"
+    // Stored, so that the choices survive leaving the screen and closing the app.
+    @AppStorage("historySymbol") private var symbol = "^GSPC"
+    @AppStorage("historyPeriod") private var period: Period = .ten
+    @AppStorage("historySavedInstruments") private var savedData = Data()
+    @AppStorage("historyComparisonPeers") private var peersData = Data()
 
-    @State private var symbol = "^GSPC"
-    @State private var period: Period = .ten
     @State private var query = ""
     @State private var matches: [SymbolMatch] = []
-    @State private var history: PriceHistory?
-    @State private var benchmark: PriceHistory?
+    @State private var histories: [String: PriceHistory] = [:]
+    @State private var failed: Set<String> = []
     @State private var message: String?
-    @State private var isLoading = false
+    @State private var changingSlot: ComparisonSlot?
     @State private var attempt = 0
+
+    private var history: PriceHistory? { histories[symbol] }
 
     private var stats: HistoryStats? {
         history.flatMap { HistoryStats.make(bars: $0.bars, years: period.years) }
+    }
+
+    private var saved: [SavedInstrument] {
+        (try? JSONDecoder().decode([SavedInstrument].self, from: savedData)) ?? watchlist
+    }
+
+    private var storedPeers: [String: PeerChoice] {
+        (try? JSONDecoder().decode([String: PeerChoice].self, from: peersData)) ?? [:]
+    }
+
+    private var peers: PeerChoice {
+        storedPeers[symbol] ?? PeerSuggestions.suggest(for: symbol)
+    }
+
+    private func save(_ list: [SavedInstrument]) {
+        savedData = (try? JSONEncoder().encode(list)) ?? savedData
+    }
+
+    private func add(_ instrument: SavedInstrument) {
+        if !saved.contains(where: { $0.symbol == instrument.symbol }) {
+            save(saved + [instrument])
+        }
+    }
+
+    private func remove(_ symbolToRemove: String) {
+        save(saved.filter { $0.symbol != symbolToRemove })
+    }
+
+    private func setPeer(_ instrument: SavedInstrument?, in slot: ComparisonSlot) {
+        var choice = peers
+        switch slot {
+        case .index: choice.index = instrument
+        case .competitor: choice.competitor = instrument
+        }
+        var all = storedPeers
+        all[symbol] = choice
+        peersData = (try? JSONEncoder().encode(all)) ?? peersData
     }
 
     var body: some View {
@@ -45,17 +87,20 @@ struct HistoryAnalysisView: View {
                 }
                 .pickerStyle(.segmented)
 
-                if isLoading {
-                    ProgressView("Loading daily prices…").padding(.top, 24)
-                } else if let message {
+                if let message, history == nil {
                     VStack(spacing: 10) {
                         Text(message).font(.footnote).multilineTextAlignment(.center)
                         Button("Try again") { attempt += 1 }.buttonStyle(PrimaryButtonStyle())
                     }
                     .card()
+                } else if history == nil {
+                    ProgressView("Loading daily prices…").padding(.top, 24)
                 } else if let history, let stats {
                     summaryCard(history, stats)
-                    comparisonCard(history, stats)
+                    ComparisonCard(
+                        selected: history, selectedStartDate: stats.bars[0].date, choice: peers,
+                        histories: histories, failed: failed,
+                        onChange: { changingSlot = $0 })
                     holdingCard(stats)
                     yearsCard(stats)
                     Text("Calculated from Yahoo Finance daily closes. Price indices leave out dividends. Past results do not predict future results, and this is not investment advice.")
@@ -69,30 +114,31 @@ struct HistoryAnalysisView: View {
         .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
         .navigationTitle("History Analysis")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(symbol) \(attempt)") { await load() }
+        .task(id: "\(symbol)|\(peers.index?.symbol ?? "")|\(peers.competitor?.symbol ?? "")|\(attempt)") { await load() }
+        .sheet(item: $changingSlot) { slot in
+            PeerPickerSheet(slot: slot) { setPeer($0, in: slot) }
+        }
         .task(id: query) { await search() }
     }
 
     // MARK: Loading
 
     private func load() async {
-        isLoading = true
         message = nil
-        history = nil
-        do {
-            let loaded = try await HistoryService.history(symbol: symbol)
-            if Task.isCancelled { return }
-            history = loaded
-            if symbol == Self.benchmarkSymbol {
-                benchmark = loaded
-            } else if benchmark == nil {
-                benchmark = try? await HistoryService.history(symbol: Self.benchmarkSymbol)
+        let wanted = [symbol, peers.index?.symbol, peers.competitor?.symbol].compactMap { $0 }
+        // The selected instrument comes first, so its figures show while the others load.
+        for item in wanted where histories[item] == nil {
+            do {
+                let loaded = try await HistoryService.history(symbol: item)
+                if Task.isCancelled { return }
+                histories[item] = loaded
+                failed.remove(item)
+            } catch {
+                if Task.isCancelled { return }
+                failed.insert(item)
+                if item == symbol { message = error.localizedDescription }
             }
-        } catch {
-            if Task.isCancelled { return }
-            message = error.localizedDescription
         }
-        isLoading = false
     }
 
     private func search() async {
@@ -106,41 +152,64 @@ struct HistoryAnalysisView: View {
         matches = (try? await HistoryService.search(text)) ?? []
     }
 
-    private func choose(_ newSymbol: String) {
-        symbol = newSymbol
-        query = ""
-        matches = []
-    }
-
     // MARK: Cards
 
     private var searchCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Search a share, ETF or index", text: $query)
+            TextField("Search and add a share, ETF or index", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .frame(minHeight: 36)
             ForEach(matches) { match in
                 Divider()
-                Button { choose(match.symbol) } label: {
-                    ValueRow(title: match.name, subtitle: "\(match.symbol) · \(match.exchange)", value: "")
+                Button {
+                    add(SavedInstrument(symbol: match.symbol, name: match.name))
+                    symbol = match.symbol
+                    query = ""
+                    matches = []
+                } label: {
+                    ValueRow(title: match.name, subtitle: "\(match.symbol) · \(match.exchange)", value: "Add",
+                             valueColor: SleekBluePalette.positiveGreen)
                 }
                 .buttonStyle(.plain)
             }
-            if matches.isEmpty && !watchlist.isEmpty {
+            if matches.isEmpty && !saved.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(watchlist, id: \.self) { item in
-                            Button(item) { choose(item) }
-                                .font(.caption.weight(.semibold))
-                                .buttonStyle(.bordered)
-                                .tint(item == symbol ? SleekBluePalette.positiveGreen : SleekBluePalette.navyMutedInk)
-                        }
+                        ForEach(saved) { item in savedChip(item) }
                     }
                 }
             }
         }
         .card()
+    }
+
+    private func savedChip(_ item: SavedInstrument) -> some View {
+        let isSelected = item.symbol == symbol
+        return HStack(spacing: 0) {
+            Button {
+                symbol = item.symbol
+            } label: {
+                Text(item.name)
+                    .lineLimit(1)
+                    .frame(maxWidth: 150)
+                    .padding(.leading, 12)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            Button {
+                remove(item.symbol)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .frame(width: 36, height: 44)
+            }
+            .accessibilityLabel("Remove \(item.name)")
+        }
+        .font(.caption.weight(.semibold))
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? SleekBluePalette.crispIceBlue : SleekBluePalette.darkBlueInk)
+        .background(isSelected ? SleekBluePalette.royalBlue : SleekBluePalette.softSkyTint, in: Capsule())
     }
 
     private func percent(_ value: Double?, signed: Bool = true) -> String {
@@ -159,7 +228,22 @@ struct HistoryAnalysisView: View {
         let short = period.years.map { stats.spanYears < Double($0) - 0.1 } ?? false
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text(history.name).font(.headline)
+            HStack {
+                Text(history.name).font(.headline)
+                Spacer()
+                let isSaved = saved.contains { $0.symbol == history.symbol }
+                Button {
+                    if isSaved {
+                        remove(history.symbol)
+                    } else {
+                        add(SavedInstrument(symbol: history.symbol, name: history.name))
+                    }
+                } label: {
+                    Image(systemName: isSaved ? "star.fill" : "star")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(isSaved ? "Remove from saved" : "Save")
+            }
             Text("\(history.symbol) · \(history.currency) · \(month(stats.bars[0].date)) to today")
                 .font(.caption)
                 .foregroundStyle(SleekBluePalette.navyMutedInk)
@@ -195,38 +279,6 @@ struct HistoryAnalysisView: View {
             }
         }
         .card()
-    }
-
-    @ViewBuilder
-    private func comparisonCard(_ history: PriceHistory, _ stats: HistoryStats) -> some View {
-        if history.symbol != Self.benchmarkSymbol, let benchmark,
-           // Compare the same dates, even when the instrument is younger than the period.
-           let other = HistoryStats.make(bars: benchmark.bars.filter { $0.date >= stats.bars[0].date }, years: nil) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Compared with the S&P 500").font(.subheadline.weight(.bold))
-                compareRow("", "This", "S&P 500")
-                compareRow("Per year", percent(stats.perYearPct), percent(other.perYearPct))
-                compareRow("Total", percent(stats.totalReturnPct), percent(other.totalReturnPct))
-                compareRow("Biggest fall", percent(stats.worstFall.pct), percent(other.worstFall.pct))
-                compareRow("Yearly swing", percent(stats.volatilityPct, signed: false), percent(other.volatilityPct, signed: false))
-                if history.currency != "USD" {
-                    Text("The S&P 500 is in USD and this is in \(history.currency). Exchange rates are not included.")
-                        .font(.caption2)
-                        .foregroundStyle(SleekBluePalette.navyMutedInk)
-                }
-            }
-            .card()
-        }
-    }
-
-    private func compareRow(_ label: String, _ mine: String, _ theirs: String) -> some View {
-        HStack {
-            Text(label).frame(maxWidth: .infinity, alignment: .leading)
-            Text(mine).fontWeight(.semibold).frame(width: 90, alignment: .trailing)
-            Text(theirs).frame(width: 90, alignment: .trailing)
-        }
-        .font(.footnote)
-        .monospacedDigit()
     }
 
     @ViewBuilder

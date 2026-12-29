@@ -138,7 +138,7 @@ struct MoreHubView: View {
                         Label("Credits & Loans", systemImage: "creditcard.fill")
                     }
                     NavigationLink {
-                        HistoryAnalysisView(watchlist: marketService.selectedSymbols)
+                        HistoryAnalysisView(watchlist: marketService.indices.map { SavedInstrument(symbol: $0.symbol, name: $0.name) })
                     } label: {
                         Label("History Analysis", systemImage: "chart.xyaxis.line")
                     }

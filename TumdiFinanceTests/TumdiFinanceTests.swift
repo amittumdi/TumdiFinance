@@ -126,3 +126,19 @@ struct HistoryAndCrashTests {
         #expect(MoneyCheckup.payoff(balance: 10_000, annualRate: 0.12, payment: 50) == nil)
     }
 }
+
+@MainActor
+struct ComparisonPeerTests {
+    @Test("Netflix is compared with the Nasdaq-100 and Disney")
+    func netflix() {
+        let choice = PeerSuggestions.suggest(for: "NFLX")
+        #expect(choice.index?.symbol == "^NDX")
+        #expect(choice.competitor?.symbol == "DIS")
+    }
+
+    @Test("Unknown shares get the index of their exchange and no invented competitor")
+    func unknownShare() {
+        #expect(PeerSuggestions.suggest(for: "XYZ.NS").index?.symbol == "^NSEI")
+        #expect(PeerSuggestions.suggest(for: "XYZ").competitor == nil)
+    }
+}

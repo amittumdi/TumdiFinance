@@ -179,3 +179,7 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * Plan: corpus tile above monthly investing; presets inside Interactive Assumptions; stress simulator replaced by a historical Market Crash Simulator.
   * "Analysis AI" replaced by History Analysis (daily prices; returns, falls, holding periods, year by year, S&P 500 comparison). Correlations, news, technical and Buy/Hold/Sell views removed.
   * "On-Device AI Copilot" replaced by Money Check-up (five checks, what-if sliders, optional on-device explanation).
+
+- v55 (not yet built or tested):
+  * History Analysis: saved list with add (search or star) and remove; selected instrument, period and comparisons are remembered.
+  * Side-by-side comparison of the selected instrument, its index and a competitor over the same dates, e.g. Netflix, Nasdaq-100, Disney. Both can be changed.
