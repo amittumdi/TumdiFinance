@@ -183,3 +183,8 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v55 (not yet built or tested):
   * History Analysis: saved list with add (search or star) and remove; selected instrument, period and comparisons are remembered.
   * Side-by-side comparison of the selected instrument, its index and a competitor over the same dates, e.g. Netflix, Nasdaq-100, Disney. Both can be changed.
+
+- v56 (not yet built or tested):
+  * History Analysis: typing no longer recalculates the screen; statistics are calculated once, off the main thread.
+  * Every share gets a competitor (by industry, then Yahoo related companies, then a sector leader) and a sector index, with the listing market's main index as fallback.
+  * Manual index and competitor choices can be reset with "Use the suggestion". Earlier manual choices are not carried over.

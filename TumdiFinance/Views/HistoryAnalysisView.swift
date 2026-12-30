@@ -25,32 +25,22 @@ struct HistoryAnalysisView: View {
     @AppStorage("historySymbol") private var symbol = "^GSPC"
     @AppStorage("historyPeriod") private var period: Period = .ten
     @AppStorage("historySavedInstruments") private var savedData = Data()
-    @AppStorage("historyComparisonPeers") private var peersData = Data()
+    @AppStorage("historyPeerOverrides") private var overridesData = Data()
 
-    @State private var query = ""
-    @State private var matches: [SymbolMatch] = []
     @State private var histories: [String: PriceHistory] = [:]
-    @State private var failed: Set<String> = []
+    @State private var suggestions: [String: PeerSuggestion] = [:]
+    @State private var resolved = ResolvedPeers()
+    @State private var report: HistoryReport?
     @State private var message: String?
     @State private var changingSlot: ComparisonSlot?
     @State private var attempt = 0
-
-    private var history: PriceHistory? { histories[symbol] }
-
-    private var stats: HistoryStats? {
-        history.flatMap { HistoryStats.make(bars: $0.bars, years: period.years) }
-    }
 
     private var saved: [SavedInstrument] {
         (try? JSONDecoder().decode([SavedInstrument].self, from: savedData)) ?? watchlist
     }
 
-    private var storedPeers: [String: PeerChoice] {
-        (try? JSONDecoder().decode([String: PeerChoice].self, from: peersData)) ?? [:]
-    }
-
-    private var peers: PeerChoice {
-        storedPeers[symbol] ?? PeerSuggestions.suggest(for: symbol)
+    private var overrides: [String: PeerOverride] {
+        (try? JSONDecoder().decode([String: PeerOverride].self, from: overridesData)) ?? [:]
     }
 
     private func save(_ list: [SavedInstrument]) {
@@ -67,39 +57,49 @@ struct HistoryAnalysisView: View {
         save(saved.filter { $0.symbol != symbolToRemove })
     }
 
-    private func setPeer(_ instrument: SavedInstrument?, in slot: ComparisonSlot) {
-        var choice = peers
-        switch slot {
-        case .index: choice.index = instrument
-        case .competitor: choice.competitor = instrument
+    private func setPeer(_ pick: PeerPick, in slot: ComparisonSlot) {
+        var all = overrides
+        var choice = all[symbol] ?? PeerOverride()
+        var instrument: SavedInstrument? = nil
+        var chosen = true
+        switch pick {
+        case .instrument(let value): instrument = value
+        case .remove: break
+        case .automatic: chosen = false
         }
-        var all = storedPeers
+        switch slot {
+        case .index: (choice.index, choice.indexChosen) = (instrument, chosen)
+        case .competitor: (choice.competitor, choice.competitorChosen) = (instrument, chosen)
+        }
         all[symbol] = choice
-        peersData = (try? JSONEncoder().encode(all)) ?? peersData
+        overridesData = (try? JSONEncoder().encode(all)) ?? overridesData
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                searchCard
+                InstrumentSearchCard(
+                    saved: saved, selectedSymbol: symbol,
+                    onSelect: { symbol = $0.symbol },
+                    onAdd: { add($0) },
+                    onRemove: { remove($0) })
                 Picker("Period", selection: $period) {
                     ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
 
-                if let message, history == nil {
+                if let message {
                     VStack(spacing: 10) {
                         Text(message).font(.footnote).multilineTextAlignment(.center)
                         Button("Try again") { attempt += 1 }.buttonStyle(PrimaryButtonStyle())
                     }
                     .card()
-                } else if history == nil {
-                    ProgressView("Loading daily prices…").padding(.top, 24)
-                } else if let history, let stats {
-                    summaryCard(history, stats)
+                } else if let report, report.symbol == symbol, report.years == period.years,
+                          let history = histories[symbol], let stats = report.stats {
+                    summaryCard(history, stats, report.points)
                     ComparisonCard(
-                        selected: history, selectedStartDate: stats.bars[0].date, choice: peers,
-                        histories: histories, failed: failed,
+                        peers: resolved, compared: report.compared,
+                        isLoading: resolved.symbol != symbol,
                         onChange: { changingSlot = $0 })
                     holdingCard(stats)
                     yearsCard(stats)
@@ -107,6 +107,8 @@ struct HistoryAnalysisView: View {
                         .font(.caption2)
                         .foregroundStyle(SleekBluePalette.navyMutedInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ProgressView("Loading daily prices…").padding(.top, 24)
                 }
             }
             .padding(16)
@@ -114,103 +116,101 @@ struct HistoryAnalysisView: View {
         .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
         .navigationTitle("History Analysis")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(symbol)|\(peers.index?.symbol ?? "")|\(peers.competitor?.symbol ?? "")|\(attempt)") { await load() }
+        .task(id: "\(symbol)|\(period.rawValue)|\(overridesData.hashValue)|\(attempt)") { await load() }
         .sheet(item: $changingSlot) { slot in
             PeerPickerSheet(slot: slot) { setPeer($0, in: slot) }
         }
-        .task(id: query) { await search() }
     }
 
     // MARK: Loading
 
-    private func load() async {
-        message = nil
-        let wanted = [symbol, peers.index?.symbol, peers.competitor?.symbol].compactMap { $0 }
-        // The selected instrument comes first, so its figures show while the others load.
-        for item in wanted where histories[item] == nil {
-            do {
-                let loaded = try await HistoryService.history(symbol: item)
-                if Task.isCancelled { return }
-                histories[item] = loaded
-                failed.remove(item)
-            } catch {
-                if Task.isCancelled { return }
-                failed.insert(item)
-                if item == symbol { message = error.localizedDescription }
-            }
-        }
+    /// Loads once per symbol; later calls reuse what is already here.
+    private func history(for item: String) async -> PriceHistory? {
+        if let cached = histories[item] { return cached }
+        guard let loaded = try? await HistoryService.history(symbol: item) else { return nil }
+        histories[item] = loaded
+        return loaded
     }
 
-    private func search() async {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard text.count >= 2 else {
-            matches = []
+    private func load() async {
+        message = nil
+        let current = symbol
+        let years = period.years
+
+        // 1. The selected instrument, shown as soon as it is there.
+        do {
+            if histories[current] == nil {
+                histories[current] = try await HistoryService.history(symbol: current)
+            }
+        } catch {
+            if !Task.isCancelled { message = error.localizedDescription }
             return
         }
-        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard !Task.isCancelled, let selected = histories[current] else { return }
+        if report?.symbol != current || report?.years != years {
+            let first = await HistoryReport.build(selected: selected, peers: [], years: years)
+            if Task.isCancelled { return }
+            report = first
+            if first.stats == nil {
+                message = "There is not enough price history for this period."
+                return
+            }
+        }
+
+        // 2. Its sector index and a competitor.
+        var suggestion = suggestions[current]
+        if suggestion == nil {
+            let profile = await HistoryService.profile(symbol: current)
+            let related = current.hasPrefix("^") ? [] : await HistoryService.related(symbol: current)
+            let found = PeerFinder.suggestion(symbol: current, profile: profile, related: related)
+            if Task.isCancelled { return }
+            // Without company details, ask again next time instead of keeping a poor guess.
+            if profile != nil { suggestions[current] = found }
+            suggestion = found
+        }
+        guard let suggestion else { return }
+
+        let choice = overrides[current] ?? PeerOverride()
+        var peers = ResolvedPeers(symbol: current)
+        var loaded: [PriceHistory] = []
+
+        if choice.indexChosen {
+            peers.index = choice.index
+            if let index = choice.index, let data = await history(for: index.symbol) { loaded.append(data) }
+        } else {
+            for index in suggestion.indices {
+                if let data = await history(for: index.symbol) {
+                    peers.index = index
+                    loaded.append(data)
+                    break
+                }
+            }
+        }
+
+        if choice.competitorChosen {
+            peers.competitor = choice.competitor
+            if let other = choice.competitor, let data = await history(for: other.symbol) { loaded.append(data) }
+        } else {
+            for candidate in suggestion.competitors.prefix(6) {
+                if let data = await history(for: candidate.symbol),
+                   !PeerFinder.isSameCompany(data.name, selected.name) {
+                    peers.competitor = SavedInstrument(symbol: candidate.symbol, name: data.name)
+                    peers.competitorKind = candidate.kind.rawValue
+                    loaded.append(data)
+                    break
+                }
+            }
+        }
+
+        var seen: Set<String> = [current]
+        let unique = loaded.filter { seen.insert($0.symbol).inserted }
+        let full = await HistoryReport.build(selected: selected, peers: unique, years: years)
         if Task.isCancelled { return }
-        matches = (try? await HistoryService.search(text)) ?? []
+        resolved = peers
+        report = full
     }
 
     // MARK: Cards
-
-    private var searchCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Search and add a share, ETF or index", text: $query)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .frame(minHeight: 36)
-            ForEach(matches) { match in
-                Divider()
-                Button {
-                    add(SavedInstrument(symbol: match.symbol, name: match.name))
-                    symbol = match.symbol
-                    query = ""
-                    matches = []
-                } label: {
-                    ValueRow(title: match.name, subtitle: "\(match.symbol) · \(match.exchange)", value: "Add",
-                             valueColor: SleekBluePalette.positiveGreen)
-                }
-                .buttonStyle(.plain)
-            }
-            if matches.isEmpty && !saved.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(saved) { item in savedChip(item) }
-                    }
-                }
-            }
-        }
-        .card()
-    }
-
-    private func savedChip(_ item: SavedInstrument) -> some View {
-        let isSelected = item.symbol == symbol
-        return HStack(spacing: 0) {
-            Button {
-                symbol = item.symbol
-            } label: {
-                Text(item.name)
-                    .lineLimit(1)
-                    .frame(maxWidth: 150)
-                    .padding(.leading, 12)
-                    .frame(minHeight: 44)
-            }
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            Button {
-                remove(item.symbol)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.bold))
-                    .frame(width: 36, height: 44)
-            }
-            .accessibilityLabel("Remove \(item.name)")
-        }
-        .font(.caption.weight(.semibold))
-        .buttonStyle(.plain)
-        .foregroundStyle(isSelected ? SleekBluePalette.crispIceBlue : SleekBluePalette.darkBlueInk)
-        .background(isSelected ? SleekBluePalette.royalBlue : SleekBluePalette.softSkyTint, in: Capsule())
-    }
 
     private func percent(_ value: Double?, signed: Bool = true) -> String {
         value.map { String(format: signed ? "%+.1f%%" : "%.1f%%", $0) } ?? "N/A"
@@ -220,10 +220,7 @@ struct HistoryAnalysisView: View {
         date.formatted(.dateTime.month(.abbreviated).year())
     }
 
-    private func summaryCard(_ history: PriceHistory, _ stats: HistoryStats) -> some View {
-        let step = max(1, stats.bars.count / 300)
-        var points = stride(from: 0, to: stats.bars.count, by: step).map { stats.bars[$0] }
-        if let last = stats.bars.last { points.append(last) }
+    private func summaryCard(_ history: PriceHistory, _ stats: HistoryStats, _ points: [PriceBar]) -> some View {
         let fall = stats.worstFall
         let short = period.years.map { stats.spanYears < Double($0) - 0.1 } ?? false
 

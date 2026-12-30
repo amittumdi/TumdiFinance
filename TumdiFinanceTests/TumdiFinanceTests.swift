@@ -129,16 +129,35 @@ struct HistoryAndCrashTests {
 
 @MainActor
 struct ComparisonPeerTests {
-    @Test("Netflix is compared with the Nasdaq-100 and Disney")
-    func netflix() {
-        let choice = PeerSuggestions.suggest(for: "NFLX")
-        #expect(choice.index?.symbol == "^NDX")
-        #expect(choice.competitor?.symbol == "DIS")
+    private func suggest(_ symbol: String, sector: String, industry: String, exchange: String = "NYQ") -> PeerSuggestion {
+        let profile = CompanyProfile(symbol: symbol, name: symbol, type: "EQUITY", exchange: exchange,
+                                     sector: sector, industry: industry)
+        return PeerFinder.suggestion(symbol: symbol, profile: profile, related: [])
     }
 
-    @Test("Unknown shares get the index of their exchange and no invented competitor")
-    func unknownShare() {
-        #expect(PeerSuggestions.suggest(for: "XYZ.NS").index?.symbol == "^NSEI")
-        #expect(PeerSuggestions.suggest(for: "XYZ").competitor == nil)
+    @Test("NVIDIA is compared with the semiconductor index and AMD")
+    func nvidia() {
+        let result = suggest("NVDA", sector: "Technology", industry: "Semiconductors", exchange: "NMS")
+        #expect(result.indices.first?.symbol == "^SOX")
+        #expect(result.competitors.first?.symbol == "AMD")
+    }
+
+    @Test("Novo Nordisk is compared with a health care index and Eli Lilly", arguments: ["NVO", "NOVO-B.CO"])
+    func novo(symbol: String) {
+        let result = suggest(symbol, sector: "Healthcare", industry: "Drug Manufacturers—General")
+        #expect(result.indices.first?.symbol == "^SP500-35")
+        #expect(result.competitors.first?.symbol == "LLY")
+    }
+
+    @Test("An unknown industry falls back to the listing index")
+    func unknown() {
+        let result = suggest("XYZ.DE", sector: "", industry: "")
+        #expect(result.indices.map(\.symbol) == ["^GDAXI"])
+    }
+
+    @Test("Two listings of one company are not competitors")
+    func sameCompany() {
+        #expect(PeerFinder.isSameCompany("Novo Nordisk A/S", "Novo Nordisk"))
+        #expect(!PeerFinder.isSameCompany("Tata Motors Limited", "Tata Consultancy Services"))
     }
 }

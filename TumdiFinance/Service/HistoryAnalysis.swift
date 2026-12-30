@@ -67,7 +67,7 @@ nonisolated enum HistoryService {
         let quotes: [Quote]
     }
 
-    private static func data(path: String, query: [URLQueryItem]) async throws -> Data {
+    fileprivate static func data(path: String, query: [URLQueryItem]) async throws -> Data {
         for host in ["query1.finance.yahoo.com", "query2.finance.yahoo.com"] {
             var parts = URLComponents()
             parts.scheme = "https"
@@ -262,5 +262,104 @@ nonisolated struct HistoryStats: Sendable {
             worstFall: Drawdown(pct: worstPct, peak: worstPeak.date, trough: worstTrough.date, recovered: recovered),
             belowPeakPct: belowPeak, vsAverage200Pct: average,
             calendarYears: Array(calendarYears.reversed()), holdings: holdings)
+    }
+}
+
+// MARK: - Company details
+
+private nonisolated struct ProfileSearch: Decodable {
+    nonisolated struct Quote: Decodable {
+        let symbol: String?
+        let shortname: String?
+        let longname: String?
+        let quoteType: String?
+        let exchange: String?
+        let sector: String?
+        let sectorDisp: String?
+        let industry: String?
+        let industryDisp: String?
+    }
+    let quotes: [Quote]
+}
+
+private nonisolated struct RelatedSymbols: Decodable {
+    nonisolated struct Finance: Decodable { let result: [Entry]? }
+    nonisolated struct Entry: Decodable { let recommendedSymbols: [Item]? }
+    nonisolated struct Item: Decodable { let symbol: String }
+    let finance: Finance
+}
+
+extension HistoryService {
+    /// Sector, industry and exchange of one symbol; nil if Yahoo does not answer.
+    @concurrent
+    static func profile(symbol: String) async -> CompanyProfile? {
+        guard let raw = try? await data(path: "/v1/finance/search", query: [
+                  URLQueryItem(name: "q", value: symbol),
+                  URLQueryItem(name: "quotesCount", value: "8"),
+                  URLQueryItem(name: "newsCount", value: "0")
+              ]),
+              let quote = (try? JSONDecoder().decode(ProfileSearch.self, from: raw))?.quotes.first(where: { $0.symbol == symbol })
+        else { return nil }
+        return CompanyProfile(
+            symbol: symbol, name: quote.longname ?? quote.shortname ?? symbol,
+            type: quote.quoteType ?? "", exchange: quote.exchange ?? "",
+            sector: quote.sector ?? quote.sectorDisp ?? "",
+            industry: quote.industry ?? quote.industryDisp ?? "")
+    }
+
+    /// Symbols Yahoo shows as related. A fallback when the industry is not known to the app.
+    @concurrent
+    static func related(symbol: String) async -> [String] {
+        guard let raw = try? await data(path: "/v6/finance/recommendationsbysymbol/\(symbol)", query: []),
+              let found = try? JSONDecoder().decode(RelatedSymbols.self, from: raw)
+        else { return [] }
+        return found.finance.result?.first?.recommendedSymbols?.map { $0.symbol } ?? []
+    }
+}
+
+// MARK: - Report
+
+nonisolated struct ComparedSeries: Identifiable, Sendable {
+    var id: String { symbol }
+    let symbol: String
+    let stats: HistoryStats
+    /// Thinned out for drawing.
+    let points: [PriceBar]
+}
+
+/// Everything the screen shows, calculated once and away from the main thread.
+nonisolated struct HistoryReport: Sendable {
+    let symbol: String
+    let years: Int?
+    let stats: HistoryStats?
+    let points: [PriceBar]
+    /// The selected instrument first, then its peers, all over the same dates.
+    let compared: [ComparedSeries]
+
+    private static func thinned(_ bars: [PriceBar], to count: Int) -> [PriceBar] {
+        let step = max(1, bars.count / count)
+        var points = stride(from: 0, to: bars.count, by: step).map { bars[$0] }
+        if let last = bars.last, points.last?.date != last.date { points.append(last) }
+        return points
+    }
+
+    @concurrent
+    static func build(selected: PriceHistory, peers: [PriceHistory], years: Int?) async -> HistoryReport {
+        let stats = HistoryStats.make(bars: selected.bars, years: years)
+        var compared: [ComparedSeries] = []
+        if let stats, !peers.isEmpty {
+            let everyone = [selected] + peers
+            let latestStart = everyone.compactMap { $0.bars.first?.date }.max() ?? stats.bars[0].date
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+            let start = calendar.startOfDay(for: max(stats.bars[0].date, latestStart))
+            for history in everyone {
+                if let own = HistoryStats.make(bars: history.bars.filter { $0.date >= start }, years: nil) {
+                    compared.append(ComparedSeries(symbol: history.symbol, stats: own, points: thinned(own.bars, to: 200)))
+                }
+            }
+        }
+        return HistoryReport(symbol: selected.symbol, years: years, stats: stats,
+                             points: thinned(stats?.bars ?? [], to: 300), compared: compared)
     }
 }
