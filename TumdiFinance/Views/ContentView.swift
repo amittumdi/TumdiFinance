@@ -180,6 +180,8 @@ struct MoreHubView: View {
                     .pickerStyle(.segmented)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
             .navigationTitle("More")
             .confirmationDialog("Remove all sample data?", isPresented: $confirmRemoveSamples, titleVisibility: .visible) {
                 Button("Remove Sample Data", role: .destructive) {
