@@ -48,28 +48,17 @@ struct OverviewView: View {
     private var totals: BudgetTotals {
         BudgetTotals(incomes: incomes, expenses: expenses, categories: categories, loans: loans, pillars: pillars)
     }
-    private var nonHouseCredits: [LoanItem] { loans.filter { !$0.isHouseCredit } }
-    private var houseCredits: [LoanItem] { loans.filter { $0.isHouseCredit } }
-    private var totalIncomeEUR: Double { totals.incomeEUR }
-    private var nonHouseCreditEMIsEUR: Double { totals.otherLoanPaymentsEUR }
-    private var houseCreditInterestEUR: Double { totals.mortgageInterestEUR }
-    private var houseCreditPrincipalEUR: Double { totals.mortgagePrincipalEUR }
-    private var totalOutflowEUR: Double { totals.outflowEUR }
-    private var netCashflowEUR: Double { totals.netCashflowEUR }
-    private var investmentTotalEUR: Double { totals.investmentEUR }
-    private var savingsRatePct: Double { totals.investmentRatePct }
-    private var totalGrossWealthEUR: Double { totals.grossWealthEUR }
-    private var totalDebtEUR: Double { totals.debtEUR }
-    private var netWorthEUR: Double { totals.netWorthEUR }
 
     var body: some View {
-        NavigationStack {
+        let figures = totals
+
+        return NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
                     SampleDataWarningBanner(sampleCount: sampleItemCount)
-                    netWorthHeader
-                    moneyFlowCard
-                    nextStepCard
+                    netWorthHeader(figures)
+                    moneyFlowCard(figures)
+                    nextStepCard(figures)
                     wealthCard
                 }
                 .padding(.horizontal, 16)
@@ -147,17 +136,17 @@ struct OverviewView: View {
         MoneyFormatter.format(eur, currency: currency, eurToInr: marketService.eurInrRate, decimals: 0)
     }
 
-    private var netWorthHeader: some View {
+    private func netWorthHeader(_ t: BudgetTotals) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Net worth")
                 .font(.footnote)
                 .foregroundStyle(SleekBluePalette.navyMutedInk)
-            Text(money(netWorthEUR))
+            Text(money(t.netWorthEUR))
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .monospacedDigit()
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
-            Text("\(money(totalGrossWealthEUR)) owned, \(money(totalDebtEUR)) owed")
+            Text("\(money(t.grossWealthEUR)) owned, \(money(t.debtEUR)) owed")
                 .font(.footnote)
                 .foregroundStyle(SleekBluePalette.navyMutedInk)
         }
@@ -172,7 +161,7 @@ struct OverviewView: View {
         let color: Color
     }
 
-    private var flowParts: [FlowPart] {
+    private func flowParts(_ totals: BudgetTotals) -> [FlowPart] {
         let hobbyIDs = Set(categories.filter { $0.name.lowercased().contains("hobbi") }.map(\.id))
         let investmentIDs = Set(categories.filter { $0.isInvestmentCategory }.map(\.id))
         let hobbies = expenses
@@ -184,26 +173,27 @@ struct OverviewView: View {
         return [
             FlowPart(name: "Bills and living", eur: living, color: AppTheme.mistBlue),
             FlowPart(name: "Hobbies", eur: hobbies, color: AppTheme.coolMuted),
-            FlowPart(name: "Loans", eur: nonHouseCreditEMIsEUR + houseCreditInterestEUR, color: AppTheme.bronze),
-            FlowPart(name: "Invested", eur: investmentTotalEUR, color: SleekBluePalette.positiveGreen),
-            FlowPart(name: "Left to use", eur: max(0, netCashflowEUR), color: SleekBluePalette.borderBlue)
+            FlowPart(name: "Loans", eur: totals.otherLoanPaymentsEUR + totals.mortgageInterestEUR, color: AppTheme.bronze),
+            FlowPart(name: "Invested", eur: totals.investmentEUR, color: SleekBluePalette.positiveGreen),
+            FlowPart(name: "Left to use", eur: max(0, totals.netCashflowEUR), color: SleekBluePalette.borderBlue)
         ].filter { $0.eur > 0 }
     }
 
-    private var moneyFlowCard: some View {
-        let base = max(totalIncomeEUR, totalOutflowEUR)
+    private func moneyFlowCard(_ t: BudgetTotals) -> some View {
+        let base = max(t.incomeEUR, t.outflowEUR)
+        let parts = flowParts(t)
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Where this month’s \(money(totalIncomeEUR)) goes")
+            Text("Where this month’s \(money(t.incomeEUR)) goes")
                 .font(.subheadline.weight(.bold))
-            SegmentBar(segments: flowParts.map { BarSegment(value: $0.eur, color: $0.color) }, height: 26)
-            ForEach(flowParts) { part in
+            SegmentBar(segments: parts.map { BarSegment(value: $0.eur, color: $0.color) }, height: 26)
+            ForEach(parts) { part in
                 Divider()
                 ValueRow(dot: part.color, title: part.name,
                          subtitle: base > 0 ? String(format: "%.0f%%", part.eur / base * 100) : nil,
                          value: money(part.eur))
             }
-            if netCashflowEUR < 0 {
-                Text("Over budget by \(money(-netCashflowEUR))")
+            if t.netCashflowEUR < 0 {
+                Text("Over budget by \(money(-t.netCashflowEUR))")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(SleekBluePalette.negativeRed)
             }
@@ -211,7 +201,7 @@ struct OverviewView: View {
         .card()
     }
 
-    private var retirementPlan: RetirementPlan? {
+    private func retirementPlan(_ totals: BudgetTotals) -> RetirementPlan? {
 
         guard let p = LaunchDummySeedData.resolveActiveProfile(profiles: profiles, activeProfileID: activeProfileID),
               let age = p.currentAge else { return nil }
@@ -223,14 +213,14 @@ struct OverviewView: View {
             liquidEUR: totals.liquidWealthEUR, monthlyInvestmentEUR: totals.plannedInvestmentsEUR)
     }
 
-    private var nextStep: (text: String, button: String, tab: Int) {
-        if totalIncomeEUR <= 0 {
+    private func nextStep(_ t: BudgetTotals) -> (text: String, button: String, tab: Int) {
+        if t.incomeEUR <= 0 {
             return ("Add your monthly income to see what is left each month.", "Open budget", 1)
         }
-        if netCashflowEUR < 0 {
-            return ("You spend \(money(-netCashflowEUR)) more than you earn each month.", "Open budget", 1)
+        if t.netCashflowEUR < 0 {
+            return ("You spend \(money(-t.netCashflowEUR)) more than you earn each month.", "Open budget", 1)
         }
-        guard let plan = retirementPlan else {
+        guard let plan = retirementPlan(t) else {
             return ("Add your birth year in your profile to check your retirement plan.", "Open the plan", 3)
         }
         if case let gap = plan.monthlyGapEUR, gap > 0 {
@@ -239,8 +229,8 @@ struct OverviewView: View {
         return ("Your current investing covers your retirement goal.", "See the plan", 3)
     }
 
-    private var nextStepCard: some View {
-        let step = nextStep
+    private func nextStepCard(_ t: BudgetTotals) -> some View {
+        let step = nextStep(t)
         return VStack(alignment: .leading, spacing: 10) {
             Text("Your next step")
                 .font(.subheadline.weight(.bold))

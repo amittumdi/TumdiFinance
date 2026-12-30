@@ -188,3 +188,8 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * History Analysis: typing no longer recalculates the screen; statistics are calculated once, off the main thread.
   * Every share gets a competitor (by industry, then Yahoo related companies, then a sector leader) and a sector index, with the listing market's main index as fallback.
   * Manual index and competitor choices can be reset with "Use the suggestion". Earlier manual choices are not carried over.
+
+- v57 (not yet built or tested):
+  * Plan: Market Crash Simulator rebuilt as three choices and one answer.
+  * Launch: Home adds up its figures once per redraw, the one-time data migration no longer runs at every start, and market data loads 2.5 s after the first screen.
+  * The Xcode console shows launch timings.

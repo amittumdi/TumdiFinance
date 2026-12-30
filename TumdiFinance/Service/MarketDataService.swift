@@ -166,6 +166,8 @@ final class MarketDataService: ObservableObject {
     }
 
     func refreshIfStale(maxAge: TimeInterval = MarketDataService.liveRefreshInterval) async {
+        // Launch and "became active" both call this; one download is enough.
+        guard !isLoading else { return }
         // Cached prices from an older version have no chart line yet.
         if lastLiveRefreshAt == nil && indices.contains(where: { $0.spark == nil }) {
             await refreshLiveQuotes(force: true)

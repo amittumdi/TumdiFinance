@@ -17,6 +17,9 @@ enum LaunchDummySeedData {
 
     static func populateIfNeeded(context: ModelContext) {
         var existingProfiles = (try? context.fetch(FetchDescriptor<UserProfile>())) ?? []
+        // Records from older versions need an owner only once; skip the scan on later launches.
+        let migratedKey = "TumdiFinance_DidAssignProfiles"
+        if !existingProfiles.isEmpty && UserDefaults.standard.bool(forKey: migratedKey) { return }
         let primaryProfile: UserProfile
         var createdFirstProfile = false
         if let first = existingProfiles.first {
@@ -52,7 +55,12 @@ enum LaunchDummySeedData {
             createDefaultCategories(for: primaryProfile.id, context: context)
         }
 
-        try? context.save()
+        do {
+            try context.save()
+            UserDefaults.standard.set(true, forKey: migratedKey)
+        } catch {
+            print("Could not save the initial data: \(error)")
+        }
     }
 
     /// Empty budget categories for a new profile.

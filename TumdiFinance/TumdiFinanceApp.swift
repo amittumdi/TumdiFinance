@@ -2,11 +2,22 @@ import SwiftUI
 import UIKit
 import SwiftData
 
+/// Prints how long launch takes, so a slow start can be located. See the Xcode console.
+enum LaunchTimer {
+    private static var start = Date()
+    static var secondsSinceStart: Double { Date().timeIntervalSince(start) }
+    static func begin() { start = Date() }
+    static func log(_ step: String) {
+        print(String(format: "Launch: %@ after %.2f s", step, secondsSinceStart))
+    }
+}
+
 @main
 struct TumdiFinanceApp: App {
     let container: ModelContainer?
 
     init() {
+        LaunchTimer.begin()
         func dynamic(_ light: UInt32, _ dark: UInt32) -> UIColor {
             UIColor { trait in
                 let hex = trait.userInterfaceStyle == .dark ? dark : light
@@ -68,6 +79,7 @@ struct TumdiFinanceApp: App {
             let modelContainer = try ModelContainer(for: schema, configurations: [config])
             LaunchDummySeedData.populateIfNeeded(context: modelContainer.mainContext)
             container = modelContainer
+            LaunchTimer.log("database ready")
         } catch {
             // Never delete user data automatically: keep the store on disk and show a recovery screen.
             print("Could not open local store: \(error)")

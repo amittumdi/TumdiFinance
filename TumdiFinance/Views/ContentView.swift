@@ -95,7 +95,8 @@ struct ContentView: View {
         .task {
             securityManager.didBecomeActive()
             // Show cached prices first; download only when they are old.
-            try? await Task.sleep(nanoseconds: 600_000_000)
+            LaunchTimer.log("first screen shown")
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
             while !Task.isCancelled {
                 await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
                 try? await Task.sleep(nanoseconds: 900_000_000_000)
@@ -109,8 +110,11 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             securityManager.didBecomeActive()
-            Task {
-                await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
+            // At launch the task above does the first download.
+            if LaunchTimer.secondsSinceStart > 5 {
+                Task {
+                    await marketService.refreshIfStale(maxAge: MarketDataService.liveRefreshInterval)
+                }
             }
         }
     }
