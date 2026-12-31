@@ -42,6 +42,8 @@ nonisolated struct OutlookReport: Sendable {
     let sellRecord: TrackRecord
     let firstTestYear: Int
     let lastTestYear: Int
+    /// Nil when there is too little data to train the model.
+    let model: ModelView?
 }
 
 /// Finds past months whose conditions looked like a given month and reports what sectors did next.
@@ -207,7 +209,8 @@ nonisolated struct AnalogEngine {
             ratePct: today[2] * 100, rateChangePoints: today[3] * 100, inflationPct: today[4] * 100,
             oilChangePct: today[5] * 100, similarMonths: chosen.map { history.months[$0] }, sectors: sectors,
             buyRecord: buys, sellRecord: sells,
-            firstTestYear: years.first ?? 0, lastTestYear: years.last ?? 0)
+            firstTestYear: years.first ?? 0, lastTestYear: years.last ?? 0,
+            model: SectorModel.run(history: history, conditions: conditions))
     }
 
     @concurrent

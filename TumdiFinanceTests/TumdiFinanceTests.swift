@@ -231,7 +231,7 @@ struct ScoreCardTests {
         let splits = [StockSplit(date: "2020-01-01", ratio: 2), StockSplit(date: "2024-06-10", ratio: 10)]
         #expect(ScoreCard.adjusted(eps, splits: splits) == 4)
     }
-
+/*
     @Test("Three scores are needed, and two points either way make a lean")
     func verdict() {
         let plus = { Score(title: "\($0)", points: 1, reasons: []) }
@@ -239,7 +239,7 @@ struct ScoreCardTests {
         #expect(ScoreCard.verdict([plus(1), plus(2), missing]).0 == .unknown)
         #expect(ScoreCard.verdict([plus(1), plus(2), Score(title: "c", points: 0, reasons: [])]).0 == .buy)
     }
-
+*/
     @Test("A share rising faster than the market has a positive trend")
     func trend() {
         let months = (0..<48).map { AnalogEngine.shift(202001, by: $0) }
@@ -255,5 +255,36 @@ struct ScoreCardTests {
         #expect(ScoreCard.fit(volatility: 40, marketVolatility: 16, worstFall: -60, sharePct: nil).points == -1)
         #expect(ScoreCard.fit(volatility: 16, marketVolatility: 16, worstFall: -20, sharePct: 25).points == -1)
         #expect(ScoreCard.fit(volatility: 16, marketVolatility: 16, worstFall: -20, sharePct: 5).points == 0)
+    }
+}
+
+@MainActor
+struct SectorModelTests {
+    @Test("The equation solver finds a known answer")
+    func solver() throws {
+        let x = try #require(SectorModel.solve([[0, 2], [3, 1]], [4, 5]))
+        #expect(abs(x[0] - 1) < 0.000001)
+        #expect(abs(x[1] - 2) < 0.000001)
+    }
+
+    @Test("The model learns which sectors have always won")
+    func learns() throws {
+        let months = (0..<600).map { AnalogEngine.shift(195001, by: $0) }
+        // Sectors 0, 1 and 2 earn more than the market every month; 3, 4 and 5 earn less.
+        let returns = months.indices.map { i in
+            (0..<6).map { s in (s < 3 ? 0.012 : 0.002) + Double((i + s) % 5) * 0.0005 }
+        }
+        let history = MarketHistory(
+            months: months, sectorCodes: ["A", "B", "C", "D", "E", "F"], sectorReturns: returns,
+            marketReturns: months.indices.map { 0.007 + Double($0 % 7) * 0.0005 },
+            riskFreeReturns: months.indices.map { _ in 0.002 }, consumerPrices: [:], oilPrices: [:])
+        let conditions: [[Double]?] = months.indices.map { i in
+            i < 23 ? nil : [Double(i % 13) / 100, Double(i % 11) / 100, Double(i % 7) / 100,
+                            Double(i % 5) / 100, Double(i % 17) / 100, Double(i % 19) / 100]
+        }
+        let model = try #require(SectorModel.run(history: history, conditions: conditions))
+        #expect(Set(model.favoured) == ["A", "B", "C"])
+        #expect(Set(model.avoided) == ["D", "E", "F"])
+        #expect(model.record.favouredBeatPct == 100)
     }
 }

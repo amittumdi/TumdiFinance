@@ -203,3 +203,7 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * History Analysis > Score card (step 2): Trend, Valuation, Business quality, Climate and Fit for you, each For, Neutral or Against; +2 or more leans Buy, -2 or less leans Sell, at least three scores needed.
   * Company accounts from US SEC filings (free, needs a contact email, US filers only). Non-US shares show no accounts rather than estimates.
   * Only the trend score and the sector climate show past results; the combined verdict is untested.
+
+- v60 (not yet built or tested):
+  * Sector Outlook > Learning model (step 3, experiment): ridge regression on sector trend and economic conditions, retrained on the iPhone; shows three favoured and three least favoured sectors with a replayed record.
+  * Research test before adding it (quarter-end decisions 1975-2025): favoured beat the market 52% (usual 48%), least favoured lagged 56% (usual 52%), favoured minus all sectors +1.9 points a year before costs and taxes. Its percentages were not reliable, so none are shown.

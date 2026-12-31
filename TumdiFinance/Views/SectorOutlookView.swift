@@ -24,6 +24,7 @@ struct SectorOutlookView: View {
                 } else if let report {
                     conditionsCard(report)
                     recordCard(report)
+                    if let model = report.model { modelCard(model) }
                     ForEach(report.sectors) { sectorCard($0) }
                     Text("US sectors only. Data: Kenneth R. French Data Library and FRED, for your personal use. Geopolitics and news are not included yet. This is not investment advice.")
                         .font(.caption2)
@@ -90,6 +91,27 @@ struct SectorOutlookView: View {
                  subtitle: "Usual odds: \(String(format: "%.0f%%", record.usualPct))",
                  value: record.total > 0
                     ? "\(String(format: "%.0f%%", record.rightPct)) of \(record.total)" : "None yet")
+    }
+
+    private func modelCard(_ model: ModelView) -> some View {
+        let record = model.record
+        let named = { (codes: [String]) in codes.map { Self.names[$0] ?? $0 }.joined(separator: ", ") }
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Learning model (experiment)").font(.subheadline.weight(.bold))
+            Text("Favours: \(named(model.favoured))")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(SleekBluePalette.positiveGreen)
+            Text("Least favours: \(named(model.avoided))")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(SleekBluePalette.negativeRed)
+            Text("Replayed \(record.decisions) times since \(String(record.firstYear)). Favoured sectors beat the market \(String(format: "%.0f%%", record.favouredBeatPct)) of the time (any sector: \(String(format: "%.0f%%", record.usualBeatPct))). Least favoured lagged it \(String(format: "%.0f%%", record.avoidedLaggedPct)) (any sector: \(String(format: "%.0f%%", 100 - record.usualBeatPct))).")
+                .font(.caption)
+            Text("The three favoured returned \(String(format: "%+.1f", record.extraPerYearPct)) points a year against holding all sectors, before costs and taxes.")
+                .font(.caption)
+            Text("This edge is small and uneven. It can disagree with the leans below.")
+                .font(.caption.weight(.semibold))
+        }
+        .card()
     }
 
     private func sectorCard(_ item: SectorOutlook) -> some View {
