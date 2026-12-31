@@ -193,3 +193,8 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * Plan: Market Crash Simulator rebuilt as three choices and one answer.
   * Launch: Home adds up its figures once per redraw, the one-time data migration no longer runs at every start, and market data loads 2.5 s after the first screen.
   * The Xcode console shows launch timings.
+
+- v58 (not yet built or tested):
+  * History Analysis > Sector Outlook (step 1 of the decision engine): 12 US sectors, one year ahead, based on the 20 most similar past months since 1948 (market trend and swings, short rate and its change, inflation, oil).
+  * Shows its own replayed track record since 1975. No signal is shown for shorter periods because a test found no edge at six months.
+  * Data: Kenneth R. French Data Library and FRED, downloaded on the device, cached a week. Personal use; check licences and investment-advice rules before publishing.

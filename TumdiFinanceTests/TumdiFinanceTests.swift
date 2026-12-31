@@ -161,3 +161,50 @@ struct ComparisonPeerTests {
         #expect(!PeerFinder.isSameCompany("Tata Motors Limited", "Tata Consultancy Services"))
     }
 }
+
+@MainActor
+struct SectorOutlookTests {
+    private let zipped = "UEsDBBQAAAAIAOQOn12EhM6ZMgAAAEMAAAAFAAAAdC5jc3bLyy9J5eXi5dJx1HHi5TIyMDIxMDQw0lEw1DMw0FHQNQJScGFjmLABWJSXKze/CKgZAFBLAQIUAxQAAAAIAOQOn12EhM6ZMgAAAEMAAAAFAAAAAAAAAAAAAACAAQAAAAB0LmNzdlBLBQYAAAAAAQABADMAAABVAAAAAAA="
+
+    @Test("A zipped daily file is unpacked, read and compounded by month")
+    func frenchFile() throws {
+        let data = try #require(Data(base64Encoded: zipped))
+        let csv = String(data: try SectorDataLoader.unzipFirst(data), encoding: .isoLatin1) ?? ""
+        let table = SectorDataLoader.parseFrenchDaily(csv)
+        #expect(table.names == ["A", "B"])
+        let month = try #require(SectorDataLoader.monthly(table.rows)[202401])
+        #expect(abs(month[0] - 0.0201) < 0.00001)
+        #expect(abs(month[1] + 0.02) < 0.00001)
+    }
+
+    @Test("Missing FRED values are skipped")
+    func fredFile() {
+        let values = SectorDataLoader.parseFred("observation_date,X\r\n2025-09-01,3.5\r\n2025-10-01,.\r\n")
+        #expect(values == [202509: 3.5])
+    }
+
+    @Test("Months shift across year ends")
+    func monthShift() {
+        #expect(AnalogEngine.shift(202601, by: -1) == 202512)
+        #expect(AnalogEngine.shift(202512, by: 13) == 202701)
+    }
+
+    @Test("A sector that always beats the market gives no signal, as that is its usual odds")
+    func steadySector() throws {
+        let months = (0..<600).map { AnalogEngine.shift(195001, by: $0) }
+        let prices = Dictionary(uniqueKeysWithValues: (0..<620).map {
+            (AnalogEngine.shift(194901, by: $0), 100 + Double($0) + Double($0 % 7))
+        })
+        let history = MarketHistory(
+            months: months, sectorCodes: ["Hlth"],
+            sectorReturns: months.indices.map { [0.011 + Double($0 % 5) * 0.001] },
+            marketReturns: months.indices.map { 0.005 + Double($0 % 5) * 0.001 },
+            riskFreeReturns: months.indices.map { 0.002 + Double($0 % 11) * 0.0001 },
+            consumerPrices: prices, oilPrices: prices)
+        let report = try #require(AnalogEngine(history: history).report())
+        let sector = try #require(report.sectors.first)
+        #expect(sector.beat == sector.cases)
+        #expect(sector.lean == .unclear)
+        #expect(report.buyRecord.total == 0)
+    }
+}

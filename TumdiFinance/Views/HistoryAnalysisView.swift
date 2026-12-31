@@ -78,6 +78,19 @@ struct HistoryAnalysisView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                NavigationLink {
+                    SectorOutlookView()
+                } label: {
+                    HStack {
+                        ValueRow(title: "Sector outlook", subtitle: "What followed similar times in history", value: "")
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    }
+                    .card()
+                }
+                .buttonStyle(.plain)
+
                 InstrumentSearchCard(
                     saved: saved, selectedSymbol: symbol,
                     onSelect: { symbol = $0.symbol },
