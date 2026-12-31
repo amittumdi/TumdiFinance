@@ -363,3 +363,53 @@ nonisolated struct HistoryReport: Sendable {
                              points: thinned(stats?.bars ?? [], to: 300), compared: compared)
     }
 }
+
+// MARK: - Prices and splits
+
+extension HistoryService {
+    /// Closes adjusted for splits but not dividends, which is what earnings per share compare with.
+    @concurrent
+    static func pricesAndSplits(symbol: String) async -> (closes: [(date: String, close: Double)], splits: [StockSplit]) {
+        let now = Int(Date().timeIntervalSince1970)
+        guard let raw = try? await data(path: "/v8/finance/chart/\(symbol)", query: [
+                  URLQueryItem(name: "period1", value: String(now - 20 * 31_557_600)),
+                  URLQueryItem(name: "period2", value: String(now)),
+                  URLQueryItem(name: "interval", value: "1d"),
+                  URLQueryItem(name: "events", value: "splits")
+              ]),
+              let result = (try? JSONDecoder().decode(SplitResponse.self, from: raw))?.chart.result?.first,
+              let stamps = result.timestamp else { return ([], []) }
+
+        let format = Date.ISO8601FormatStyle().year().month().day()
+        var closes: [(date: String, close: Double)] = []
+        for (stamp, close) in zip(stamps, result.indicators.quote.first?.close ?? []) {
+            if let close, close > 0 {
+                closes.append((Date(timeIntervalSince1970: stamp).formatted(format), close))
+            }
+        }
+        let splits = (result.events?.splits ?? [:]).values.compactMap { split -> StockSplit? in
+            guard split.numerator > 0, split.denominator > 0 else { return nil }
+            return StockSplit(date: Date(timeIntervalSince1970: split.date).formatted(format),
+                              ratio: split.numerator / split.denominator)
+        }
+        return (closes, splits)
+    }
+}
+
+private nonisolated struct SplitResponse: Decodable {
+    nonisolated struct Chart: Decodable { let result: [Entry]? }
+    nonisolated struct Entry: Decodable {
+        let timestamp: [Double]?
+        let indicators: Indicators
+        let events: Events?
+    }
+    nonisolated struct Indicators: Decodable { let quote: [Quote] }
+    nonisolated struct Quote: Decodable { let close: [Double?]? }
+    nonisolated struct Events: Decodable { let splits: [String: Split]? }
+    nonisolated struct Split: Decodable {
+        let date: Double
+        let numerator: Double
+        let denominator: Double
+    }
+    let chart: Chart
+}

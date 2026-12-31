@@ -208,3 +208,52 @@ struct SectorOutlookTests {
         #expect(report.buyRecord.total == 0)
     }
 }
+
+@MainActor
+struct ScoreCardTests {
+    @Test("Yearly figures are read once, taking the latest restatement and skipping quarters")
+    func accounts() throws {
+        let json = """
+        {"entityName":"Test","facts":{"us-gaap":{
+        "NetIncomeLoss":{"units":{"USD":[
+        {"start":"2024-01-01","end":"2024-12-31","val":10,"form":"10-K","filed":"2025-02-01"},
+        {"start":"2024-01-01","end":"2024-12-31","val":12,"form":"10-K","filed":"2026-02-01"},
+        {"start":"2025-01-01","end":"2025-03-31","val":99,"form":"10-K","filed":"2026-02-01"},
+        {"start":"2025-01-01","end":"2025-12-31","val":15,"form":"10-K","filed":"2026-02-01"}]}}}}}
+        """
+        let accounts = try #require(AccountsService.parse(Data(json.utf8)))
+        #expect(accounts.netIncome.map(\.value) == [12, 15])
+    }
+
+    @Test("Earnings per share are restated for later splits only")
+    func splits() {
+        let eps = YearValue(end: "2023-12-31", value: 40, filed: "2024-02-01")
+        let splits = [StockSplit(date: "2020-01-01", ratio: 2), StockSplit(date: "2024-06-10", ratio: 10)]
+        #expect(ScoreCard.adjusted(eps, splits: splits) == 4)
+    }
+
+    @Test("Three scores are needed, and two points either way make a lean")
+    func verdict() {
+        let plus = { Score(title: "\($0)", points: 1, reasons: []) }
+        let missing = Score(title: "x", points: nil, reasons: [])
+        #expect(ScoreCard.verdict([plus(1), plus(2), missing]).0 == .unknown)
+        #expect(ScoreCard.verdict([plus(1), plus(2), Score(title: "c", points: 0, reasons: [])]).0 == .buy)
+    }
+
+    @Test("A share rising faster than the market has a positive trend")
+    func trend() {
+        let months = (0..<48).map { AnalogEngine.shift(202001, by: $0) }
+        let stock = months.enumerated().map { (month: $0.element, close: 100 * pow(1.02, Double($0.offset))) }
+        let market = months.enumerated().map { (month: $0.element, close: 100 * pow(1.01, Double($0.offset))) }
+        let result = ScoreCard.trend(stock: stock, market: market)
+        #expect(result.score.points == 1)
+        #expect(result.record?.beatPct == 100)
+    }
+
+    @Test("A risky or large holding counts against")
+    func fit() {
+        #expect(ScoreCard.fit(volatility: 40, marketVolatility: 16, worstFall: -60, sharePct: nil).points == -1)
+        #expect(ScoreCard.fit(volatility: 16, marketVolatility: 16, worstFall: -20, sharePct: 25).points == -1)
+        #expect(ScoreCard.fit(volatility: 16, marketVolatility: 16, worstFall: -20, sharePct: 5).points == 0)
+    }
+}

@@ -109,6 +109,14 @@ struct HistoryAnalysisView: View {
                     .card()
                 } else if let report, report.symbol == symbol, report.years == period.years,
                           let history = histories[symbol], let stats = report.stats {
+                    if !symbol.hasPrefix("^") {
+                        NavigationLink {
+                            ScoreCardView(symbol: symbol)
+                        } label: {
+                            Label("Score card: buy, hold or sell?", systemImage: "gauge.with.needle")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                    }
                     summaryCard(history, stats, report.points)
                     ComparisonCard(
                         peers: resolved, compared: report.compared,

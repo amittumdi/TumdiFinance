@@ -198,3 +198,8 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * History Analysis > Sector Outlook (step 1 of the decision engine): 12 US sectors, one year ahead, based on the 20 most similar past months since 1948 (market trend and swings, short rate and its change, inflation, oil).
   * Shows its own replayed track record since 1975. No signal is shown for shorter periods because a test found no edge at six months.
   * Data: Kenneth R. French Data Library and FRED, downloaded on the device, cached a week. Personal use; check licences and investment-advice rules before publishing.
+
+- v59 (not yet built or tested):
+  * History Analysis > Score card (step 2): Trend, Valuation, Business quality, Climate and Fit for you, each For, Neutral or Against; +2 or more leans Buy, -2 or less leans Sell, at least three scores needed.
+  * Company accounts from US SEC filings (free, needs a contact email, US filers only). Non-US shares show no accounts rather than estimates.
+  * Only the trend score and the sector climate show past results; the combined verdict is untested.
