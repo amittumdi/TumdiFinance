@@ -22,6 +22,19 @@ struct SectorOutlookView: View {
                 }
                 .pickerStyle(.segmented)
 
+                NavigationLink {
+                    ForecastLogView()
+                } label: {
+                    HStack {
+                        ValueRow(title: "Forecast log", subtitle: "What was forecast, and how it turned out", value: "")
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    }
+                    .card()
+                }
+                .buttonStyle(.plain)
+
                 if let message {
                     VStack(spacing: 10) {
                         Text(message).font(.footnote).multilineTextAlignment(.center)
@@ -76,6 +89,15 @@ struct SectorOutlookView: View {
         message = nil
         if let stored = DataCache.read(OutlookPage.self, key: OutlookPage.key(wanted), maxAge: DataCache.researchAge) {
             show(stored.value, for: wanted, saved: stored.saved)
+            ForecastLog.record(stored.value.report, region: wanted, made: stored.saved)
+            // A result stored by the forecast log has no mood gauges yet.
+            if stored.value.mood.isEmpty, let history = try? await RegionData.load(wanted) {
+                var page = stored.value
+                page.mood = await MarketMood.load(history: history)
+                if Task.isCancelled || page.mood.isEmpty { return }
+                DataCache.write(page, key: OutlookPage.key(wanted), saved: stored.saved)
+                mood = page.mood
+            }
             return
         }
         shownRegion = nil
@@ -85,6 +107,7 @@ struct SectorOutlookView: View {
             let saved = Date()
             // Kept even if you have moved on meanwhile, so the work is not repeated.
             DataCache.write(page, key: OutlookPage.key(wanted), saved: saved)
+            ForecastLog.record(page.report, region: wanted, made: saved)
             if Task.isCancelled { return }
             show(page, for: wanted, saved: saved)
             page.mood = await MarketMood.load(history: history)

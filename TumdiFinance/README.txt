@@ -217,3 +217,7 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v62 (not yet built or tested):
   * Prices are cached for 3 hours, research data and finished sector outlooks for a day; pull down to renew. The USA outlook is no longer recalculated on every visit.
   * Research test from 1950 data (27 inputs incl. rates, bonds, money, gold, war risk, policy uncertainty, sentiment): flexible models reproduced 93-100% of past outcomes but were right 46-54% on unseen years; the same model reproduced 100% from random numbers. Training until the past is reproduced was therefore not adopted.
+
+- v63 (not yet built or tested):
+  * Forecast Log (History Analysis > Sector outlook): each month's calls from both methods are recorded once per region, never edited, and marked right or wrong after 12 months against the region's market.
+  * Recording happens when a region's outlook is opened, or for all regions with one button. The log is kept in Application Support on the device.

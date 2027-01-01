@@ -341,3 +341,48 @@ struct DataCacheTests {
         #expect(DataCache.read([Int].self, key: key, maxAge: DataCache.priceAge)?.value == nil)
     }
 }
+
+@MainActor
+struct ForecastLogTests {
+    private func report(lean: Lean) -> OutlookReport {
+        let sector = SectorOutlook(code: "Hlth", lean: lean, beat: 14, cases: 20, usualPct: 50,
+                                   medianReturnPct: 8, lowReturnPct: -5, highReturnPct: 20)
+        return OutlookReport(
+            asOfMonth: 202610, marketYearPct: 0, swingPct: 0, ratePct: 0, rateChangePoints: 0, inflationPct: 0,
+            oilChangePct: 0, similarMonths: [], sectors: [sector], buyRecord: TrackRecord(),
+            sellRecord: TrackRecord(), firstTestYear: 1975, lastTestYear: 2025, model: nil)
+    }
+
+    private var january: Date {
+        Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: 15)) ?? .now
+    }
+
+    @Test("The first record of a month is never overwritten")
+    func frozen() {
+        var book = ForecastBook()
+        ForecastLog.add(report(lean: .buy), region: .usa, made: january, to: &book)
+        ForecastLog.add(report(lean: .sell), region: .usa, made: january, to: &book)
+        #expect(book.calls.count == 1)
+        #expect(book.calls.first?.favoured == true)
+        #expect(book.calls.first?.name == "Healthcare")
+        #expect(book.calls.first?.month == 202701)
+    }
+
+    @Test("A call is measured only with finished months after it was made")
+    func progress() throws {
+        var book = ForecastBook()
+        ForecastLog.add(report(lean: .buy), region: .usa, made: january, to: &book)
+        let call = try #require(book.calls.first)
+        let months = (0..<24).map { AnalogEngine.shift(202607, by: $0) }
+        let history = MarketHistory(
+            months: months, sectorCodes: ["Hlth"], sectorReturns: months.map { _ in [0.02] },
+            marketReturns: months.map { _ in 0.01 }, riskFreeReturns: months.map { _ in 0 },
+            consumerPrices: [:], oilPrices: [:])
+        let may = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 5, day: 3)) ?? .now
+        let early = ForecastLog.progress(of: call, in: history, today: may)
+        #expect(early.months == 3)
+        #expect(abs((early.excessPct ?? 0) - (pow(1.02, 3) - pow(1.01, 3)) * 100) < 0.0001)
+        let late = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2028, month: 6, day: 3)) ?? .now
+        #expect(ForecastLog.progress(of: call, in: history, today: late).months == 12)
+    }
+}
