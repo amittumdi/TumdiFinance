@@ -215,9 +215,12 @@ nonisolated struct AnalogEngine {
 
     @concurrent
     static func load() async throws -> OutlookReport {
-        let history = try await SectorDataLoader.load()
+        try report(for: try await SectorDataLoader.load())
+    }
+
+    static func report(for history: MarketHistory) throws -> OutlookReport {
         guard let report = AnalogEngine(history: history).report() else {
-            throw SectorDataError.unreadable("history")
+            throw SectorDataError.tooShort
         }
         return report
     }

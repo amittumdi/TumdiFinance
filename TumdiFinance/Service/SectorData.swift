@@ -16,11 +16,13 @@ nonisolated struct MarketHistory: Sendable {
 nonisolated enum SectorDataError: LocalizedError {
     case download(String)
     case unreadable(String)
+    case tooShort
 
     var errorDescription: String? {
         switch self {
         case .download(let name): return "Could not download \(name). Check your connection and try again."
         case .unreadable(let name): return "The \(name) file has an unexpected format."
+        case .tooShort: return "There is not enough history for this region yet."
         }
     }
 }
@@ -29,7 +31,7 @@ nonisolated enum SectorDataError: LocalizedError {
 /// Sources: Kenneth R. French Data Library (Dartmouth) and FRED (Federal Reserve Bank of St. Louis).
 nonisolated enum SectorDataLoader {
     private static let french = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
-    private static let fred = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+    static let fred = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
 
     @concurrent
     static func load() async throws -> MarketHistory {
@@ -60,11 +62,11 @@ nonisolated enum SectorDataLoader {
             consumerPrices: prices, oilPrices: oil)
     }
 
-    private static func text(_ data: Data) -> String {
+    static func text(_ data: Data) -> String {
         String(data: data, encoding: .isoLatin1) ?? ""
     }
 
-    private static func file(_ address: String, name: String) async throws -> Data {
+    static func file(_ address: String, name: String) async throws -> Data {
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let local = folder.appendingPathComponent("outlook-" + name)
         let saved = try? Data(contentsOf: local)

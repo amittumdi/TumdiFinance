@@ -207,3 +207,9 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v60 (not yet built or tested):
   * Sector Outlook > Learning model (step 3, experiment): ridge regression on sector trend and economic conditions, retrained on the iPhone; shows three favoured and three least favoured sectors with a replayed record.
   * Research test before adding it (quarter-end decisions 1975-2025): favoured beat the market 52% (usual 48%), least favoured lagged 56% (usual 52%), favoured minus all sectors +1.9 points a year before costs and taxes. Its percentages were not reliable, so none are shown.
+
+- v61 (not yet built or tested):
+  * Sector Outlook has regions: USA, Europe (STOXX 600 sector funds), Japan (TOPIX-17 funds), India (Nifty sector indices). Sectors with under 14 years of prices are left out.
+  * Market Mood card: US household sentiment, excess bond premium, news-based uncertainty and VIX, each with what the region's market did after similar readings.
+  * Research test: adding term and credit spreads, production, unemployment, sentiment, news uncertainty, geopolitical risk and the bond premium to the ranking model did not improve it reliably, so the model is unchanged.
+  * Repaired the score-verdict unit test.

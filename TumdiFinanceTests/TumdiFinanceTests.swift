@@ -231,15 +231,13 @@ struct ScoreCardTests {
         let splits = [StockSplit(date: "2020-01-01", ratio: 2), StockSplit(date: "2024-06-10", ratio: 10)]
         #expect(ScoreCard.adjusted(eps, splits: splits) == 4)
     }
-/*
     @Test("Three scores are needed, and two points either way make a lean")
     func verdict() {
-        let plus = { Score(title: "\($0)", points: 1, reasons: []) }
-        let missing = Score(title: "x", points: nil, reasons: [])
-        #expect(ScoreCard.verdict([plus(1), plus(2), missing]).0 == .unknown)
-        #expect(ScoreCard.verdict([plus(1), plus(2), Score(title: "c", points: 0, reasons: [])]).0 == .buy)
+        func score(_ name: String, _ points: Int?) -> Score { Score(title: name, points: points, reasons: []) }
+        #expect(ScoreCard.verdict([score("a", 1), score("b", 1), score("c", nil)]).0 == .unknown)
+        #expect(ScoreCard.verdict([score("a", 1), score("b", 1), score("c", 0)]).0 == .buy)
     }
-*/
+
     @Test("A share rising faster than the market has a positive trend")
     func trend() {
         let months = (0..<48).map { AnalogEngine.shift(202001, by: $0) }
@@ -286,5 +284,47 @@ struct SectorModelTests {
         #expect(Set(model.favoured) == ["A", "B", "C"])
         #expect(Set(model.avoided) == ["D", "E", "F"])
         #expect(model.record.favouredBeatPct == 100)
+    }
+}
+
+@MainActor
+struct RegionAndMoodTests {
+    private func prices(from start: Int, months: Int, step: Double) -> [Int: Double] {
+        Dictionary(uniqueKeysWithValues: (0..<months).map {
+            (AnalogEngine.shift(start, by: $0), 100 * pow(1 + step, Double($0)))
+        })
+    }
+
+    @Test("A young sector is left out instead of shortening everyone else's history")
+    func assemble() throws {
+        let market = prices(from: 200001, months: 300, step: 0.005)
+        var sectors = (0..<6).map { (code: "S\($0)", prices: prices(from: 200101, months: 288, step: 0.006)) }
+        sectors.append((code: "young", prices: prices(from: 202001, months: 60, step: 0.02)))
+        let history = try #require(RegionData.assemble(
+            market: market, sectors: sectors, before: 202701, rates: [:], inflation: [:], oil: [:]))
+        #expect(history.sectorCodes.count == 6)
+        #expect(history.months.first == 200102)
+        #expect(history.sectorReturns.count == history.marketReturns.count)
+    }
+
+    @Test("A steadily rising gauge reads as very high")
+    func mood() throws {
+        let months = (0..<400).map { AnalogEngine.shift(198001, by: $0) }
+        let history = MarketHistory(
+            months: months, sectorCodes: [], sectorReturns: months.map { _ in [] },
+            marketReturns: months.map { _ in 0.01 }, riskFreeReturns: months.map { _ in 0 },
+            consumerPrices: [:], oilPrices: [:])
+        let series = Dictionary(uniqueKeysWithValues: months.enumerated().map { ($0.element, Double($0.offset)) })
+        let reading = try #require(MarketMood.read(
+            MoodGauge(title: "t", meaning: "", series: series, delay: 0), history: history))
+        #expect(reading.zone == .high)
+        #expect(reading.afterUpPct == 100)
+        #expect(abs(reading.usualPct - 12.6825) < 0.001)
+    }
+
+    @Test("Daily values are averaged by month")
+    func average() {
+        let values = MarketMood.monthlyAverage("date,VIX\n2026-01-02,10\n2026-01-05,20\n2026-01-06,.\n")
+        #expect(values == [202601: 15])
     }
 }

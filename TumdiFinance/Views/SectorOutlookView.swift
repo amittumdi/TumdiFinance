@@ -1,37 +1,50 @@
 import SwiftUI
 
-/// US sectors: what happened in the year after conditions that looked like today's.
+/// Sectors by region: what happened in the year after conditions that looked like today's.
 struct SectorOutlookView: View {
+    @AppStorage("outlookRegion") private var region: OutlookRegion = .usa
     @State private var report: OutlookReport?
+    @State private var mood: [MoodReading] = []
+    @State private var shownRegion: OutlookRegion?
     @State private var message: String?
     @State private var attempt = 0
 
-    private static let names = [
-        "NoDur": "Everyday goods", "Durbl": "Durable goods", "Manuf": "Manufacturing", "Enrgy": "Energy",
-        "Chems": "Chemicals", "BusEq": "Technology", "Telcm": "Telecom", "Utils": "Utilities",
-        "Shops": "Retail", "Hlth": "Healthcare", "Money": "Finance", "Other": "Everything else"
-    ]
+    private func name(_ code: String) -> String {
+        region.sectors.first { $0.symbol == code }?.name ?? code
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                Picker("Region", selection: $region) {
+                    ForEach(OutlookRegion.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+
                 if let message {
                     VStack(spacing: 10) {
                         Text(message).font(.footnote).multilineTextAlignment(.center)
                         Button("Try again") { attempt += 1 }.buttonStyle(PrimaryButtonStyle())
                     }
                     .card()
-                } else if let report {
+                } else if let report, shownRegion == region {
                     conditionsCard(report)
+                    if !mood.isEmpty { moodCard }
                     recordCard(report)
-                    if let model = report.model { modelCard(model) }
+                    if let model = report.model {
+                        modelCard(model)
+                    } else {
+                        Text("Too little history here to train the learning model.")
+                            .font(.caption)
+                            .card()
+                    }
                     ForEach(report.sectors) { sectorCard($0) }
-                    Text("US sectors only. Data: Kenneth R. French Data Library and FRED, for your personal use. Geopolitics and news are not included yet. This is not investment advice.")
+                    Text(footnote)
                         .font(.caption2)
                         .foregroundStyle(SleekBluePalette.navyMutedInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ProgressView("Reading decades of history…").padding(.top, 40)
+                    ProgressView("Reading the history…").padding(.top, 40)
                 }
             }
             .padding(16)
@@ -39,15 +52,68 @@ struct SectorOutlookView: View {
         .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
         .navigationTitle("Sector Outlook")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: attempt) {
-            guard report == nil else { return }
-            message = nil
-            do {
-                report = try await AnalogEngine.load()
-            } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
+        .task(id: "\(region.rawValue) \(attempt)") { await load() }
+    }
+
+    private var footnote: String {
+        let source = region == .usa
+            ? "Sector data: Kenneth R. French Data Library."
+            : "Sector and market prices: Yahoo Finance, in local currency. Rates, inflation and oil are US figures."
+        return source + " Economic and mood data: FRED and the Federal Reserve. Not investment advice."
+    }
+
+    private func load() async {
+        let wanted = region
+        message = nil
+        guard shownRegion != wanted || report == nil else { return }
+        shownRegion = nil
+        report = nil
+        mood = []
+        do {
+            let history = try await RegionData.load(wanted)
+            let result = try await Self.calculate(history)
+            if Task.isCancelled { return }
+            report = result
+            shownRegion = wanted
+            let readings = await MarketMood.load(history: history)
+            if !Task.isCancelled { mood = readings }
+        } catch {
+            if !Task.isCancelled { message = error.localizedDescription }
+        }
+    }
+
+    /// Off the main thread: the replay of past years takes a while.
+    @concurrent
+    private nonisolated static func calculate(_ history: MarketHistory) async throws -> OutlookReport {
+        try AnalogEngine.report(for: history)
+    }
+
+    private var moodCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Market mood").font(.subheadline.weight(.bold))
+            Text("How people and big investors feel now, and what the \(region.rawValue) market did in the year after similar readings.")
+                .font(.caption)
+                .foregroundStyle(SleekBluePalette.navyMutedInk)
+            ForEach(mood) { item in
+                Divider()
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(item.title).font(.footnote.weight(.bold))
+                        Spacer()
+                        Text(item.zone.rawValue).font(.caption.weight(.bold))
+                    }
+                    Text("\(item.meaning) Now above \(String(format: "%.0f%%", item.percentile)) of past readings.")
+                        .font(.caption)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    Text("After similar: \(String(format: "%+.1f%%", item.afterPct)) on average, up \(String(format: "%.0f%%", item.afterUpPct)) of the time. Usual: \(String(format: "%+.1f%%", item.usualPct)), up \(String(format: "%.0f%%", item.usualUpPct)).")
+                        .font(.caption)
+                    Text("From \(item.months) overlapping months in \(item.years) years.")
+                        .font(.caption2)
+                        .foregroundStyle(SleekBluePalette.navyMutedInk)
+                }
             }
         }
+        .card()
     }
 
     private func month(_ value: Int) -> String {
@@ -59,7 +125,7 @@ struct SectorOutlookView: View {
     private func conditionsCard(_ report: OutlookReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Conditions in \(month(report.asOfMonth))").font(.subheadline.weight(.bold))
-            ValueRow(title: "US market, past year", value: String(format: "%+.1f%%", report.marketYearPct))
+            ValueRow(title: "\(region.rawValue) market, past year", value: String(format: "%+.1f%%", report.marketYearPct))
             ValueRow(title: "Market swings", value: String(format: "%.1f%%", report.swingPct))
             ValueRow(title: "Short-term interest rate", value: String(format: "%.1f%%", report.ratePct))
             ValueRow(title: "Rate change in a year", value: String(format: "%+.1f points", report.rateChangePoints))
@@ -75,13 +141,18 @@ struct SectorOutlookView: View {
     private func recordCard(_ report: OutlookReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("How much to trust it").font(.subheadline.weight(.bold))
-            Text("The same method, replayed each December from \(String(report.firstTestYear)) to \(String(report.lastTestYear)), using only what was known then:")
-                .font(.caption)
-                .foregroundStyle(SleekBluePalette.navyMutedInk)
-            recordRow("Buy leans that were right", report.buyRecord)
-            recordRow("Sell leans that were right", report.sellRecord)
-            Text("A small edge at best. Other settings of this method scored lower, sectors move together, and trading costs are left out.")
-                .font(.caption.weight(.semibold))
+            if report.firstTestYear == 0 {
+                Text("Too little history here to test the method on past years. Treat its leans as unproven.")
+                    .font(.caption.weight(.semibold))
+            } else {
+                Text("The same method, replayed each December from \(String(report.firstTestYear)) to \(String(report.lastTestYear)), using only what was known then:")
+                    .font(.caption)
+                    .foregroundStyle(SleekBluePalette.navyMutedInk)
+                recordRow("Buy leans that were right", report.buyRecord)
+                recordRow("Sell leans that were right", report.sellRecord)
+                Text("A small edge at best. Sectors move together, and trading costs are left out.")
+                    .font(.caption.weight(.semibold))
+            }
         }
         .card()
     }
@@ -95,7 +166,7 @@ struct SectorOutlookView: View {
 
     private func modelCard(_ model: ModelView) -> some View {
         let record = model.record
-        let named = { (codes: [String]) in codes.map { Self.names[$0] ?? $0 }.joined(separator: ", ") }
+        let named = { (codes: [String]) in codes.map { name($0) }.joined(separator: ", ") }
         return VStack(alignment: .leading, spacing: 6) {
             Text("Learning model (experiment)").font(.subheadline.weight(.bold))
             Text("Favours: \(named(model.favoured))")
@@ -123,7 +194,7 @@ struct SectorOutlookView: View {
         }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(Self.names[item.code] ?? item.code).font(.subheadline.weight(.bold))
+                Text(name(item.code)).font(.subheadline.weight(.bold))
                 Spacer()
                 Text(style.text).font(.caption.weight(.bold)).foregroundStyle(style.color)
             }
