@@ -1,8 +1,8 @@
 import Foundation
 
 /// A gauge of how people or big investors feel, and what the market did after similar readings.
-nonisolated struct MoodReading: Identifiable, Sendable {
-    enum Zone: String, Sendable {
+nonisolated struct MoodReading: Identifiable, Codable, Sendable {
+    enum Zone: String, Codable, Sendable {
         case low = "Very low", normal = "Normal", high = "Very high"
     }
     var id: String { title }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// How the model's past rankings turned out, each made with earlier data only.
-nonisolated struct ModelRecord: Sendable {
+nonisolated struct ModelRecord: Codable, Sendable {
     let decisions: Int
     let firstYear: Int
     let favouredBeatPct: Double
@@ -12,7 +12,7 @@ nonisolated struct ModelRecord: Sendable {
     let extraPerYearPct: Double
 }
 
-nonisolated struct ModelView: Sendable {
+nonisolated struct ModelView: Codable, Sendable {
     let favoured: [String]
     let avoided: [String]
     let record: ModelRecord

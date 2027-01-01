@@ -213,3 +213,7 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
   * Market Mood card: US household sentiment, excess bond premium, news-based uncertainty and VIX, each with what the region's market did after similar readings.
   * Research test: adding term and credit spreads, production, unemployment, sentiment, news uncertainty, geopolitical risk and the bond premium to the ranking model did not improve it reliably, so the model is unchanged.
   * Repaired the score-verdict unit test.
+
+- v62 (not yet built or tested):
+  * Prices are cached for 3 hours, research data and finished sector outlooks for a day; pull down to renew. The USA outlook is no longer recalculated on every visit.
+  * Research test from 1950 data (27 inputs incl. rates, bonds, money, gold, war risk, policy uncertainty, sentiment): flexible models reproduced 93-100% of past outcomes but were right 46-54% on unseen years; the same model reproduced 100% from random numbers. Training until the past is reproduced was therefore not adopted.

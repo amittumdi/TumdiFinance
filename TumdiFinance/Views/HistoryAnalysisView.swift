@@ -134,6 +134,12 @@ struct HistoryAnalysisView: View {
             }
             .padding(16)
         }
+        .refreshable {
+            for item in histories.keys { DataCache.expire(PriceHistory.self, key: "prices-\(item)") }
+            histories = [:]
+            report = nil
+            attempt += 1
+        }
         .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
         .navigationTitle("History Analysis")
         .navigationBarTitleDisplayMode(.inline)

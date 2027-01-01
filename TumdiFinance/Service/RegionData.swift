@@ -83,19 +83,11 @@ nonisolated enum RegionData {
         return history
     }
 
-    /// Month-end closes, kept on the device for a week.
+    /// Month-end closes. The daily prices behind them are cached.
     private static func monthEnds(_ symbol: String) async -> [Int: Double] {
-        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let file = folder.appendingPathComponent("months-\(symbol).json")
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Int: Double].self, from: $0) }
-        let changed = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
-        if let saved, let changed, Date().timeIntervalSince(changed) < 7 * 86_400 { return saved }
-
-        guard let history = try? await HistoryService.history(symbol: symbol), history.isDaily else { return saved ?? [:] }
-        let months = Dictionary(ScoreCard.monthEnds(history.bars).map { ($0.month, $0.close) },
-                                uniquingKeysWith: { _, last in last })
-        try? JSONEncoder().encode(months).write(to: file)
-        return months
+        guard let history = try? await HistoryService.history(symbol: symbol), history.isDaily else { return [:] }
+        return Dictionary(ScoreCard.monthEnds(history.bars).map { ($0.month, $0.close) },
+                          uniquingKeysWith: { _, last in last })
     }
 
     /// Lines the series up month by month. Sectors that are too young or look broken are left out.

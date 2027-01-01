@@ -328,3 +328,16 @@ struct RegionAndMoodTests {
         #expect(values == [202601: 15])
     }
 }
+
+@MainActor
+struct DataCacheTests {
+    @Test("A stored value comes back until it is too old")
+    func storeAndExpire() {
+        let key = "test-\(UUID().uuidString)"
+        DataCache.write([1, 2, 3], key: key, saved: Date().addingTimeInterval(-7_200))
+        #expect(DataCache.read([Int].self, key: key, maxAge: DataCache.priceAge)?.value == [1, 2, 3])
+        #expect(DataCache.read([Int].self, key: key, maxAge: 3_600)?.value == nil)
+        DataCache.remove(key)
+        #expect(DataCache.read([Int].self, key: key, maxAge: DataCache.priceAge)?.value == nil)
+    }
+}

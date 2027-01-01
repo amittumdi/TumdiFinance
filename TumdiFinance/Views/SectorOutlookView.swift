@@ -6,6 +6,7 @@ struct SectorOutlookView: View {
     @State private var report: OutlookReport?
     @State private var mood: [MoodReading] = []
     @State private var shownRegion: OutlookRegion?
+    @State private var updated: Date?
     @State private var message: String?
     @State private var attempt = 0
 
@@ -39,6 +40,12 @@ struct SectorOutlookView: View {
                             .card()
                     }
                     ForEach(report.sectors) { sectorCard($0) }
+                    if let updated {
+                        Text("Worked out \(updated.formatted(date: .abbreviated, time: .shortened)). Renewed once a day; pull down to renew now.")
+                            .font(.caption2)
+                            .foregroundStyle(SleekBluePalette.navyMutedInk)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     Text(footnote)
                         .font(.caption2)
                         .foregroundStyle(SleekBluePalette.navyMutedInk)
@@ -49,6 +56,7 @@ struct SectorOutlookView: View {
             }
             .padding(16)
         }
+        .refreshable { await refresh() }
         .background(SleekBluePalette.crispIceBlue.ignoresSafeArea())
         .navigationTitle("Sector Outlook")
         .navigationBarTitleDisplayMode(.inline)
@@ -62,24 +70,53 @@ struct SectorOutlookView: View {
         return source + " Economic and mood data: FRED and the Federal Reserve. Not investment advice."
     }
 
+    /// Shows the stored result at once; works it out again only after a day.
     private func load() async {
         let wanted = region
         message = nil
-        guard shownRegion != wanted || report == nil else { return }
+        if let stored = DataCache.read(OutlookPage.self, key: OutlookPage.key(wanted), maxAge: DataCache.researchAge) {
+            show(stored.value, for: wanted, saved: stored.saved)
+            return
+        }
         shownRegion = nil
-        report = nil
-        mood = []
         do {
             let history = try await RegionData.load(wanted)
-            let result = try await Self.calculate(history)
+            var page = OutlookPage(report: try await Self.calculate(history), mood: [])
+            let saved = Date()
+            // Kept even if you have moved on meanwhile, so the work is not repeated.
+            DataCache.write(page, key: OutlookPage.key(wanted), saved: saved)
             if Task.isCancelled { return }
-            report = result
-            shownRegion = wanted
-            let readings = await MarketMood.load(history: history)
-            if !Task.isCancelled { mood = readings }
+            show(page, for: wanted, saved: saved)
+            page.mood = await MarketMood.load(history: history)
+            if Task.isCancelled {
+                // The gauges were interrupted, so calculate this region again next time.
+                DataCache.remove(OutlookPage.key(wanted))
+                return
+            }
+            DataCache.write(page, key: OutlookPage.key(wanted), saved: saved)
+            mood = page.mood
         } catch {
             if !Task.isCancelled { message = error.localizedDescription }
         }
+    }
+
+    private func show(_ page: OutlookPage, for wanted: OutlookRegion, saved: Date) {
+        report = page.report
+        mood = page.mood
+        shownRegion = wanted
+        updated = saved
+    }
+
+    private func refresh() async {
+        SectorDataLoader.markStale()
+        if region != .usa {
+            for symbol in region.sectors.map({ $0.symbol }) + [region.marketSymbol] {
+                DataCache.expire(PriceHistory.self, key: "prices-\(symbol)")
+            }
+        }
+        DataCache.remove(OutlookPage.key(region))
+        shownRegion = nil
+        attempt += 1
     }
 
     /// Off the main thread: the replay of past years takes a while.

@@ -1,11 +1,11 @@
 import Foundation
 
-nonisolated struct PriceBar: Sendable {
+nonisolated struct PriceBar: Codable, Sendable {
     let date: Date
     let close: Double
 }
 
-nonisolated struct PriceHistory: Sendable {
+nonisolated struct PriceHistory: Codable, Sendable {
     let symbol: String
     let name: String
     let currency: String
@@ -89,6 +89,25 @@ nonisolated enum HistoryService {
     /// Every daily close since 1970 (or listing), adjusted for dividends and splits where Yahoo provides it.
     @concurrent
     static func history(symbol: String) async throws -> PriceHistory {
+        let key = "prices-\(symbol)"
+        if let stored = DataCache.read(PriceHistory.self, key: key, maxAge: DataCache.priceAge) {
+            return stored.value
+        }
+        do {
+            let fresh = try await download(symbol: symbol)
+            DataCache.write(fresh, key: key)
+            return fresh
+        } catch {
+            // Without a connection, older prices are better than none.
+            if !Task.isCancelled,
+               let old = DataCache.read(PriceHistory.self, key: key, maxAge: 7 * 86_400) {
+                return old.value
+            }
+            throw error
+        }
+    }
+
+    private static func download(symbol: String) async throws -> PriceHistory {
         let now = Int(Date().timeIntervalSince1970)
         let raw = try await data(path: "/v8/finance/chart/\(symbol)", query: [
             URLQueryItem(name: "period1", value: "0"),

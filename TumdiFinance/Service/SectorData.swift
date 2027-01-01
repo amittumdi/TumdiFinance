@@ -27,7 +27,7 @@ nonisolated enum SectorDataError: LocalizedError {
     }
 }
 
-/// Downloads free long-history data and keeps it on the device for a week.
+/// Downloads free long-history data and keeps it on the device for a day.
 /// Sources: Kenneth R. French Data Library (Dartmouth) and FRED (Federal Reserve Bank of St. Louis).
 nonisolated enum SectorDataLoader {
     private static let french = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
@@ -62,6 +62,17 @@ nonisolated enum SectorDataLoader {
             consumerPrices: prices, oilPrices: oil)
     }
 
+    /// Downloaded files count as old from now on; they are still used if a new download fails.
+    static func markStale() {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        for name in ["sectors.zip", "market.zip", "cpi.csv", "oil.csv", "tb3.csv",
+                     "mood.csv", "ebp.csv", "news.csv", "vix.csv"] {
+            try? FileManager.default.setAttributes(
+                [.modificationDate: Date.distantPast],
+                ofItemAtPath: folder.appendingPathComponent("outlook-" + name).path)
+        }
+    }
+
     static func text(_ data: Data) -> String {
         String(data: data, encoding: .isoLatin1) ?? ""
     }
@@ -71,7 +82,7 @@ nonisolated enum SectorDataLoader {
         let local = folder.appendingPathComponent("outlook-" + name)
         let saved = try? Data(contentsOf: local)
         let changed = (try? FileManager.default.attributesOfItem(atPath: local.path))?[.modificationDate] as? Date
-        if let saved, let changed, Date().timeIntervalSince(changed) < 7 * 86_400 { return saved }
+        if let saved, let changed, Date().timeIntervalSince(changed) < DataCache.researchAge { return saved }
 
         if let url = URL(string: address),
            let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 40)),

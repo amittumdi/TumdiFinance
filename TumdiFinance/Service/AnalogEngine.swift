@@ -1,10 +1,10 @@
 import Foundation
 
-nonisolated enum Lean: Int, Sendable {
+nonisolated enum Lean: Int, Codable, Sendable {
     case buy, unclear, sell
 }
 
-nonisolated struct SectorOutlook: Identifiable, Sendable {
+nonisolated struct SectorOutlook: Identifiable, Codable, Sendable {
     var id: String { code }
     let code: String
     let lean: Lean
@@ -18,7 +18,7 @@ nonisolated struct SectorOutlook: Identifiable, Sendable {
     let highReturnPct: Double
 }
 
-nonisolated struct TrackRecord: Sendable {
+nonisolated struct TrackRecord: Codable, Sendable {
     var right = 0
     var total = 0
     /// What the same calls would have scored by the usual odds alone.
@@ -28,7 +28,7 @@ nonisolated struct TrackRecord: Sendable {
     var usualPct: Double { total > 0 ? usualSum / Double(total) * 100 : 0 }
 }
 
-nonisolated struct OutlookReport: Sendable {
+nonisolated struct OutlookReport: Codable, Sendable {
     let asOfMonth: Int
     let marketYearPct: Double
     let swingPct: Double
