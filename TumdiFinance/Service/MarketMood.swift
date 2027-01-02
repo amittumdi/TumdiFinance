@@ -99,28 +99,58 @@ nonisolated enum MarketMood {
         return values
     }
 
-    /// US gauges, which also colour other markets. A gauge that cannot be downloaded is left out.
+    /// How widely the region's own market has swung over the past year.
+    static func swings(_ history: MarketHistory) -> [Int: Double] {
+        var values: [Int: Double] = [:]
+        for i in history.months.indices where i >= 11 {
+            let year = history.marketReturns[(i - 11)...i]
+            let mean = year.reduce(0, +) / 12
+            values[history.months[i]] = sqrt(year.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / 11)
+        }
+        return values
+    }
+
+    /// The region's own gauges, plus the VIX, which is watched everywhere. Missing ones are left out.
     @concurrent
-    static func load(history: MarketHistory) async -> [MoodReading] {
+    static func load(history: MarketHistory, region: OutlookRegion) async -> [MoodReading] {
         func text(_ address: String, _ name: String) async -> String {
             guard let data = try? await SectorDataLoader.file(address, name: name) else { return "" }
             return SectorDataLoader.text(data)
         }
-        let households = SectorDataLoader.parseFred(await text(SectorDataLoader.fred + "UMCSENT", "mood.csv"))
-        let premium = bondPremium(await text(
-            "https://www.federalreserve.gov/econres/notes/feds-notes/ebp_csv.csv", "ebp.csv"))
-        let news = SectorDataLoader.parseFred(await text(SectorDataLoader.fred + "USEPUINDXM", "news.csv"))
+        var news: [[Int: Double]] = []
+        for series in region.newsSeries {
+            news.append(SectorDataLoader.parseFred(await text(SectorDataLoader.fred + series, "news-\(series).csv")))
+        }
+        var uncertainty = RegionData.averageLevels(news)
+        // A series that stopped long ago says nothing about today.
+        if let newest = uncertainty.keys.max(), let latest = history.months.last,
+           newest < AnalogEngine.shift(latest, by: -18) {
+            uncertainty = [:]
+        }
         let fear = monthlyAverage(await text(SectorDataLoader.fred + "VIXCLS", "vix.csv"))
 
-        return [
-            MoodGauge(title: "Public mood", meaning: "How hopeful US households feel (University of Michigan).",
-                      series: households, delay: 1),
-            MoodGauge(title: "Big investors’ caution", meaning: "Extra return bond investors demand for risk (Federal Reserve).",
-                      series: premium, delay: 1),
-            MoodGauge(title: "News uncertainty", meaning: "How much newspapers write about policy uncertainty.",
-                      series: news, delay: 1),
-            MoodGauge(title: "Option market fear", meaning: "The VIX, what traders pay for protection.",
-                      series: fear, delay: 0)
-        ].compactMap { read($0, history: history) }
+        var gauges: [MoodGauge] = []
+        if region == .usa {
+            let households = SectorDataLoader.parseFred(await text(SectorDataLoader.fred + "UMCSENT", "mood.csv"))
+            let premium = bondPremium(await text(
+                "https://www.federalreserve.gov/econres/notes/feds-notes/ebp_csv.csv", "ebp.csv"))
+            gauges = [
+                MoodGauge(title: "Public mood", meaning: "How hopeful US households feel (University of Michigan).",
+                          series: households, delay: 1),
+                MoodGauge(title: "Big investors’ caution", meaning: "Extra return bond investors demand for risk (Federal Reserve).",
+                          series: premium, delay: 1)
+            ]
+        }
+        let papers = region == .eastAsia ? "Chinese and Korean newspapers" : "\(region.rawValue) newspapers"
+        gauges.append(MoodGauge(title: "News uncertainty",
+                                meaning: "How much \(region == .usa ? "US newspapers" : papers) write about policy uncertainty.",
+                                series: uncertainty, delay: 1))
+        if region != .usa {
+            gauges.append(MoodGauge(title: "Market swings", meaning: "How widely this market moved over the past year.",
+                                    series: swings(history), delay: 0))
+        }
+        gauges.append(MoodGauge(title: "Option market fear", meaning: "The US VIX, watched around the world.",
+                                series: fear, delay: 0))
+        return gauges.compactMap { read($0, history: history) }
     }
 }

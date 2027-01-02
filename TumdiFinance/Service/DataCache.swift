@@ -56,5 +56,5 @@ nonisolated struct OutlookPage: Codable, Sendable {
     var mood: [MoodReading]
 
     /// Change the number when the calculation changes, so that old results are not shown.
-    static func key(_ region: OutlookRegion) -> String { "outlook-v62-\(region.rawValue)" }
+    static func key(_ region: OutlookRegion) -> String { "outlook-v64-\(region.rawValue)" }
 }

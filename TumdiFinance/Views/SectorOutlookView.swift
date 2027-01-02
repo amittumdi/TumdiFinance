@@ -11,7 +11,7 @@ struct SectorOutlookView: View {
     @State private var attempt = 0
 
     private func name(_ code: String) -> String {
-        region.sectors.first { $0.symbol == code }?.name ?? code
+        region.sectors.first { $0.code == code }?.name ?? code
     }
 
     var body: some View {
@@ -79,8 +79,8 @@ struct SectorOutlookView: View {
     private var footnote: String {
         let source = region == .usa
             ? "Sector data: Kenneth R. French Data Library."
-            : "Sector and market prices: Yahoo Finance, in local currency. Rates, inflation and oil are US figures."
-        return source + " Economic and mood data: FRED and the Federal Reserve. Not investment advice."
+            : "Sector and market prices: Yahoo Finance, in local currencies. Policy rates and inflation: Bank for International Settlements, per country. News uncertainty: Baker, Bloom and Davis."
+        return source + " Other economic and mood data: FRED and the Federal Reserve. Not investment advice."
     }
 
     /// Shows the stored result at once; works it out again only after a day.
@@ -93,7 +93,7 @@ struct SectorOutlookView: View {
             // A result stored by the forecast log has no mood gauges yet.
             if stored.value.mood.isEmpty, let history = try? await RegionData.load(wanted) {
                 var page = stored.value
-                page.mood = await MarketMood.load(history: history)
+                page.mood = await MarketMood.load(history: history, region: wanted)
                 if Task.isCancelled || page.mood.isEmpty { return }
                 DataCache.write(page, key: OutlookPage.key(wanted), saved: stored.saved)
                 mood = page.mood
@@ -110,7 +110,7 @@ struct SectorOutlookView: View {
             ForecastLog.record(page.report, region: wanted, made: saved)
             if Task.isCancelled { return }
             show(page, for: wanted, saved: saved)
-            page.mood = await MarketMood.load(history: history)
+            page.mood = await MarketMood.load(history: history, region: wanted)
             if Task.isCancelled {
                 // The gauges were interrupted, so calculate this region again next time.
                 DataCache.remove(OutlookPage.key(wanted))
@@ -133,7 +133,7 @@ struct SectorOutlookView: View {
     private func refresh() async {
         SectorDataLoader.markStale()
         if region != .usa {
-            for symbol in region.sectors.map({ $0.symbol }) + [region.marketSymbol] {
+            for symbol in region.sectors.flatMap({ $0.symbols }) + region.marketSymbols {
                 DataCache.expire(PriceHistory.self, key: "prices-\(symbol)")
             }
         }
@@ -187,10 +187,19 @@ struct SectorOutlookView: View {
             Text("Conditions in \(month(report.asOfMonth))").font(.subheadline.weight(.bold))
             ValueRow(title: "\(region.rawValue) market, past year", value: String(format: "%+.1f%%", report.marketYearPct))
             ValueRow(title: "Market swings", value: String(format: "%.1f%%", report.swingPct))
-            ValueRow(title: "Short-term interest rate", value: String(format: "%.1f%%", report.ratePct))
-            ValueRow(title: "Rate change in a year", value: String(format: "%+.1f points", report.rateChangePoints))
-            ValueRow(title: "Inflation", value: String(format: "%.1f%%", report.inflationPct))
-            ValueRow(title: "Oil price in a year", value: String(format: "%+.0f%%", report.oilChangePct))
+            if report.local.isEmpty {
+                ValueRow(title: "Short-term interest rate", value: String(format: "%.1f%%", report.ratePct))
+                ValueRow(title: "Inflation", value: String(format: "%.1f%%", report.inflationPct))
+            }
+            ForEach(report.local) { country in
+                ValueRow(title: "\(country.name) policy rate", subtitle: month(country.rateMonth),
+                         value: country.ratePct.map { String(format: "%.2f%%", $0) } ?? "N/A")
+                ValueRow(title: "\(country.name) inflation", subtitle: "Year to \(month(country.inflationMonth))",
+                         value: country.inflationPct.map { String(format: "%.1f%%", $0) } ?? "N/A")
+            }
+            ValueRow(title: report.local.count > 1 ? "Average rate change in a year" : "Rate change in a year",
+                     value: String(format: "%+.1f points", report.rateChangePoints))
+            ValueRow(title: "World oil price in a year", value: String(format: "%+.0f%%", report.oilChangePct))
             Text("Most similar: \(report.similarMonths.prefix(6).map { month($0) }.joined(separator: ", "))")
                 .font(.caption)
                 .foregroundStyle(SleekBluePalette.navyMutedInk)

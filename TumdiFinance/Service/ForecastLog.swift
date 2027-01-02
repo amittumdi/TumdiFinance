@@ -42,7 +42,7 @@ nonisolated enum ForecastLog {
     /// Adds this month's calls. The first record of a month stands; later ones are ignored.
     static func add(_ report: OutlookReport, region: OutlookRegion, made: Date, to book: inout ForecastBook) {
         let month = Self.month(of: made)
-        func name(_ code: String) -> String { region.sectors.first { $0.symbol == code }?.name ?? code }
+        func name(_ code: String) -> String { region.sectors.first { $0.code == code }?.name ?? code }
 
         func write(_ method: ForecastCall.Method, _ picks: [(code: String, favoured: Bool)]) {
             let key = "\(month)|\(region.rawValue)|\(method.rawValue)"

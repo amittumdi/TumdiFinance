@@ -221,3 +221,7 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v63 (not yet built or tested):
   * Forecast Log (History Analysis > Sector outlook): each month's calls from both methods are recorded once per region, never edited, and marked right or wrong after 12 months against the region's market.
   * Recording happens when a region's outlook is opened, or for all regions with one button. The log is kept in Application Support on the device.
+
+- v64 (not yet built or tested):
+  * Fixed: Europe, East Asia and India use their own policy rates and inflation (BIS), news uncertainty and market swings instead of US figures.
+  * Japan is replaced by East Asia: Japan, South Korea and China sector funds averaged. India stays separate.

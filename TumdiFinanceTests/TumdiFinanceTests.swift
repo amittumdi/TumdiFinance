@@ -386,3 +386,30 @@ struct ForecastLogTests {
         #expect(ForecastLog.progress(of: call, in: history, today: late).months == 12)
     }
 }
+
+@MainActor
+struct RegionalDataTests {
+    @Test("BIS files are read by their column names")
+    func bis() {
+        let csv = "FREQ,REF_AREA,TITLE,TIME_PERIOD,OBS_VALUE\r\nM,IN,\"Rates, India\",2026-09,5.25\r\n"
+        #expect(RegionData.parseBIS(csv) == [202609: 5.25])
+        let copy = "date,country_code,country,rate\n2026-09,IN,India,5.25\n2026-09,JP,Japan,1.25\n"
+        #expect(RegionData.parseRateCopy(copy, code: "JP") == [202609: 1.25])
+    }
+
+    @Test("Countries are combined by averaging their monthly changes")
+    func composite() {
+        let first = [202601: 100.0, 202602: 110.0]
+        let second = [202601: 50.0, 202602: 50.0]
+        #expect(abs((RegionData.composite([first, second])[202602] ?? 0) - 105) < 0.0001)
+        #expect(RegionData.averageLevels([[202601: 2], [202512: 4]])[202601] == 3)
+    }
+
+    @Test("Each region has its own countries and Japan is part of East Asia")
+    func regions() {
+        #expect(OutlookRegion.allCases.map { $0.rawValue } == ["USA", "Europe", "East Asia", "India"])
+        #expect(OutlookRegion.eastAsia.countries.map { $0.code } == ["JP", "KR", "CN"])
+        #expect(OutlookRegion.india.countries.map { $0.code } == ["IN"])
+    }
+}
+

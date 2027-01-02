@@ -11,6 +11,8 @@ nonisolated struct MarketHistory: Sendable {
     let riskFreeReturns: [Double]
     let consumerPrices: [Int: Double]
     let oilPrices: [Int: Double]
+    /// Each country's own figures; empty for the USA, whose figures are the conditions themselves.
+    var local: [CountryFigure] = []
 }
 
 nonisolated enum SectorDataError: LocalizedError {
@@ -65,8 +67,10 @@ nonisolated enum SectorDataLoader {
     /// Downloaded files count as old from now on; they are still used if a new download fails.
     static func markStale() {
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        for name in ["sectors.zip", "market.zip", "cpi.csv", "oil.csv", "tb3.csv",
-                     "mood.csv", "ebp.csv", "news.csv", "vix.csv"] {
+        let perCountry = ["XM", "JP", "KR", "CN", "IN"].flatMap { ["bis-rate-\($0).csv", "bis-cpi-\($0).csv"] }
+        let perSeries = OutlookRegion.allCases.flatMap { $0.newsSeries }.map { "news-\($0).csv" }
+        for name in perCountry + perSeries + ["sectors.zip", "market.zip", "cpi.csv", "oil.csv",
+                                              "bis-rate-copy.csv", "mood.csv", "ebp.csv", "vix.csv"] {
             try? FileManager.default.setAttributes(
                 [.modificationDate: Date.distantPast],
                 ofItemAtPath: folder.appendingPathComponent("outlook-" + name).path)
@@ -85,7 +89,7 @@ nonisolated enum SectorDataLoader {
         if let saved, let changed, Date().timeIntervalSince(changed) < DataCache.researchAge { return saved }
 
         if let url = URL(string: address),
-           let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 40)),
+           let (data, response) = try? await URLSession.shared.data(for: request(url)),
            (response as? HTTPURLResponse)?.statusCode == 200 {
             try? data.write(to: local)
             return data
@@ -93,6 +97,15 @@ nonisolated enum SectorDataLoader {
         // An older copy is better than nothing.
         if let saved { return saved }
         throw SectorDataError.download(name)
+    }
+
+    private static func request(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: 40)
+        // The BIS turns away requests that do not look like they come from a browser.
+        if url.host == "stats.bis.org" {
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+        }
+        return request
     }
 
     /// The first file inside a zip archive.
