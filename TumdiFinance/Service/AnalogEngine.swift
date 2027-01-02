@@ -45,6 +45,7 @@ nonisolated struct OutlookReport: Codable, Sendable {
     /// Nil when there is too little data to train the model.
     let model: ModelView?
     var local: [CountryFigure] = []
+    var missing: [String] = []
 }
 
 /// Finds past months whose conditions looked like a given month and reports what sectors did next.
@@ -86,11 +87,17 @@ nonisolated struct AnalogEngine {
         var result: [[Double]?] = Array(repeating: nil, count: count)
         for i in 23..<max(count, 23) {
             let month = history.months[i]
-            guard let priceNow = known(history.consumerPrices, AnalogEngine.shift(month, by: -1)),
-                  let priceBefore = known(history.consumerPrices, AnalogEngine.shift(month, by: -13)),
-                  let oilNow = known(history.oilPrices, month),
+            guard let oilNow = known(history.oilPrices, month),
                   let oilBefore = known(history.oilPrices, AnalogEngine.shift(month, by: -12))
             else { continue }
+            // With no price data at all, inflation is left neutral so that it does not sway the comparison.
+            var inflation = 0.0
+            if !history.consumerPrices.isEmpty {
+                guard let priceNow = known(history.consumerPrices, AnalogEngine.shift(month, by: -1)),
+                      let priceBefore = known(history.consumerPrices, AnalogEngine.shift(month, by: -13))
+                else { continue }
+                inflation = priceNow / priceBefore - 1
+            }
             let year = Array(history.marketReturns[(i - 11)...i])
             let mean = year.reduce(0, +) / 12
             let swing = sqrt(year.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / 11) * sqrt(12)
@@ -98,7 +105,7 @@ nonisolated struct AnalogEngine {
             let rate = history.riskFreeReturns[(i - 11)...i].reduce(0, +)
             let earlierRate = history.riskFreeReturns[(i - 23)...(i - 12)].reduce(0, +)
             result[i] = [momentum, swing, rate, rate - earlierRate,
-                         priceNow / priceBefore - 1, oilNow / oilBefore - 1]
+                         inflation, oilNow / oilBefore - 1]
         }
         conditions = result
     }
@@ -212,7 +219,7 @@ nonisolated struct AnalogEngine {
             buyRecord: buys, sellRecord: sells,
             firstTestYear: years.first ?? 0, lastTestYear: years.last ?? 0,
             model: SectorModel.run(history: history, conditions: conditions),
-            local: history.local)
+            local: history.local, missing: history.missing)
     }
 
     @concurrent

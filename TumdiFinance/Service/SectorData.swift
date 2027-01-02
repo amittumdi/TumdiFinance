@@ -13,18 +13,24 @@ nonisolated struct MarketHistory: Sendable {
     let oilPrices: [Int: Double]
     /// Each country's own figures; empty for the USA, whose figures are the conditions themselves.
     var local: [CountryFigure] = []
+    /// Figures that could not be downloaded and are therefore ignored.
+    var missing: [String] = []
 }
 
 nonisolated enum SectorDataError: LocalizedError {
     case download(String)
     case unreadable(String)
     case tooShort
+    case timedOut
+    case incomplete(Int, Int)
 
     var errorDescription: String? {
         switch self {
         case .download(let name): return "Could not download \(name). Check your connection and try again."
         case .unreadable(let name): return "The \(name) file has an unexpected format."
         case .tooShort: return "There is not enough history for this region yet."
+        case .timedOut: return "The downloads took too long."
+        case .incomplete(let loaded, let total): return "Only \(loaded) of \(total) price series could be used."
         }
     }
 }
@@ -67,7 +73,7 @@ nonisolated enum SectorDataLoader {
     /// Downloaded files count as old from now on; they are still used if a new download fails.
     static func markStale() {
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let perCountry = ["XM", "JP", "KR", "CN", "IN"].flatMap { ["bis-rate-\($0).csv", "bis-cpi-\($0).csv"] }
+        let perCountry = ["XM", "JP", "KR", "CN", "IN"].map { "bis-cpi-\($0).csv" } + ["bis-rate-col.zip", "bis-cpi-col.zip"]
         let perSeries = OutlookRegion.allCases.flatMap { $0.newsSeries }.map { "news-\($0).csv" }
         for name in perCountry + perSeries + ["sectors.zip", "market.zip", "cpi.csv", "oil.csv",
                                               "bis-rate-copy.csv", "mood.csv", "ebp.csv", "vix.csv"] {
@@ -102,7 +108,7 @@ nonisolated enum SectorDataLoader {
     private static func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 40)
         // The BIS turns away requests that do not look like they come from a browser.
-        if url.host == "stats.bis.org" {
+        if url.host?.hasSuffix("bis.org") == true {
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
         }
         return request

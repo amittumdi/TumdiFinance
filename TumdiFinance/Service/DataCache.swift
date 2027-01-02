@@ -55,6 +55,11 @@ nonisolated struct OutlookPage: Codable, Sendable {
     let report: OutlookReport
     var mood: [MoodReading]
 
+    /// An outlook with figures missing is kept only as long as prices, so that it is retried soon.
+    static func stamp(_ report: OutlookReport, made: Date = Date()) -> Date {
+        report.missing.isEmpty ? made : made.addingTimeInterval(DataCache.priceAge - DataCache.researchAge)
+    }
+
     /// Change the number when the calculation changes, so that old results are not shown.
-    static func key(_ region: OutlookRegion) -> String { "outlook-v64-\(region.rawValue)" }
+    static func key(_ region: OutlookRegion) -> String { "outlook-v65-\(region.rawValue)" }
 }

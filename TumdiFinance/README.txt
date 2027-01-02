@@ -225,3 +225,9 @@ REQUIREMENTS ENGINEERING SPECIFICATION (MP: THE MONEY PSYCHOLOGY)
 - v64 (not yet built or tested):
   * Fixed: Europe, East Asia and India use their own policy rates and inflation (BIS), news uncertainty and market swings instead of US figures.
   * Japan is replaced by East Asia: Japan, South Korea and China sector funds averaged. India stays separate.
+
+- v65 (not yet built or tested):
+  * Fixed: Europe, East Asia and India loading. The BIS query service has been down since 24 December 2026, so inflation and rates now come from the BIS download files and a public copy of the policy rates.
+  * Region prices are fetched as month-ends, six at a time, with the current step shown and a 150-second limit.
+  * A region still loads if a rate or inflation figure is missing; it says so and records nothing in the forecast log.
+  * Forecast calls made earlier for regions other than the USA used US figures; they are kept, marked and not counted.

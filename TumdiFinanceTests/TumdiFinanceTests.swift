@@ -413,3 +413,31 @@ struct RegionalDataTests {
     }
 }
 
+@MainActor
+struct BulkFileTests {
+    @Test("A BIS column file is read by country, unit and month only")
+    func columns() {
+        let csv = """
+        FREQ,Frequency,REF_AREA,UNIT_MEASURE,Series,2025,2026-09,2026-10,2026-10-01
+        M,Monthly,IN,628,"Prices, India",240,250.5,252,
+        D,Daily,IN,628,daily,,,,9
+        M,Monthly,IN,771,yearly change,5,4,3,
+        M,Monthly,ZZ,628,other,1,2,3,
+        """
+        let values = RegionData.parseBISColumns(Data(csv.utf8), areas: ["IN"], unit: "628")
+        #expect(values == ["IN": [202609: 250.5, 202610: 252]])
+    }
+
+    @Test("Calls made with the wrong figures are kept but do not count")
+    func correction() {
+        let call = ForecastCall(month: 202701, made: .now, dataMonth: 202611, region: "India", method: .similar,
+                                code: "^CNXIT", name: "IT", favoured: false, result: nil)
+        let old = ForecastBook(recorded: ["202701|India|Similar times", "202701|USA|Similar times"], calls: [call])
+        let book = old.corrected()
+        #expect(book.calls.first?.region == "India (old)")
+        #expect(book.calls.first?.note != nil)
+        #expect(book.recorded == ["202701|USA|Similar times"])
+        #expect(book.corrected().calls.first?.region == "India (old)")
+    }
+}
+

@@ -51,7 +51,7 @@ struct ForecastLogView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Score so far").font(.subheadline.weight(.bold))
             ForEach([ForecastCall.Method.similar, .model], id: \.self) { method in
-                let calls = book.calls.filter { $0.method == method }
+                let calls = book.calls.filter { $0.method == method && $0.note == nil }
                 let finished = calls.compactMap { $0.right }
                 let running = calls.compactMap { call -> Bool? in
                     guard call.result == nil, let excess = progress[call.id]?.excessPct else { return nil }
@@ -88,6 +88,9 @@ struct ForecastLogView: View {
                     Text("\(call.region) · \(call.method.rawValue)")
                         .font(.caption2)
                         .foregroundStyle(SleekBluePalette.navyMutedInk)
+                    if let note = call.note {
+                        Text(note).font(.caption2).foregroundStyle(SleekBluePalette.negativeRed)
+                    }
                 }
             }
         }
@@ -97,7 +100,10 @@ struct ForecastLogView: View {
     private func outcome(_ call: ForecastCall) -> some View {
         let text: String
         let color: Color
-        if let result = call.result, let right = call.right {
+        if call.note != nil {
+            text = "Not counted"
+            color = SleekBluePalette.navyMutedInk
+        } else if let result = call.result, let right = call.right {
             text = "\(right ? "Right" : "Wrong"), \(String(format: "%+.1f", result)) points"
             color = right ? SleekBluePalette.positiveGreen : SleekBluePalette.negativeRed
         } else if let now = progress[call.id], let excess = now.excessPct {
@@ -117,7 +123,7 @@ struct ForecastLogView: View {
             return
         }
         book = stored
-        let open = Set(stored.calls.filter { $0.result == nil }.map { $0.region })
+        let open = Set(stored.calls.filter { $0.result == nil && $0.note == nil }.map { $0.region })
         var finished: [String: Double] = [:]
         for region in OutlookRegion.allCases where open.contains(region.rawValue) {
             guard let history = try? await RegionData.load(region) else { continue }
@@ -145,6 +151,7 @@ struct ForecastLogView: View {
             do {
                 let result = try await ForecastLog.outlook(for: region)
                 ForecastLog.record(result.report, region: region, made: result.made)
+                if !result.report.missing.isEmpty { missed.append("\(region.rawValue) (figures missing)") }
             } catch {
                 missed.append(region.rawValue)
             }

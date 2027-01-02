@@ -7,6 +7,7 @@ struct SectorOutlookView: View {
     @State private var mood: [MoodReading] = []
     @State private var shownRegion: OutlookRegion?
     @State private var updated: Date?
+    @State private var step = ""
     @State private var message: String?
     @State private var attempt = 0
 
@@ -42,6 +43,12 @@ struct SectorOutlookView: View {
                     }
                     .card()
                 } else if let report, shownRegion == region {
+                    if !report.missing.isEmpty {
+                        Text("Could not download: \(report.missing.joined(separator: ", ")). The figures below ignore these, and nothing is written to the forecast log.")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(SleekBluePalette.negativeRed)
+                            .card()
+                    }
                     conditionsCard(report)
                     if !mood.isEmpty { moodCard }
                     recordCard(report)
@@ -53,7 +60,7 @@ struct SectorOutlookView: View {
                             .card()
                     }
                     ForEach(report.sectors) { sectorCard($0) }
-                    if let updated {
+                    if let updated, report.missing.isEmpty {
                         Text("Worked out \(updated.formatted(date: .abbreviated, time: .shortened)). Renewed once a day; pull down to renew now.")
                             .font(.caption2)
                             .foregroundStyle(SleekBluePalette.navyMutedInk)
@@ -65,6 +72,7 @@ struct SectorOutlookView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ProgressView("Reading the history…").padding(.top, 40)
+                    Text(step).font(.caption).foregroundStyle(SleekBluePalette.navyMutedInk)
                 }
             }
             .padding(16)
@@ -101,15 +109,18 @@ struct SectorOutlookView: View {
             return
         }
         shownRegion = nil
+        step = ""
         do {
-            let history = try await RegionData.load(wanted)
+            let history = try await RegionData.load(wanted) { text in
+                Task { @MainActor in step = text }
+            }
             var page = OutlookPage(report: try await Self.calculate(history), mood: [])
-            let saved = Date()
+            let saved = OutlookPage.stamp(page.report)
             // Kept even if you have moved on meanwhile, so the work is not repeated.
             DataCache.write(page, key: OutlookPage.key(wanted), saved: saved)
-            ForecastLog.record(page.report, region: wanted, made: saved)
+            ForecastLog.record(page.report, region: wanted, made: Date())
             if Task.isCancelled { return }
-            show(page, for: wanted, saved: saved)
+            show(page, for: wanted, saved: Date())
             page.mood = await MarketMood.load(history: history, region: wanted)
             if Task.isCancelled {
                 // The gauges were interrupted, so calculate this region again next time.
@@ -119,7 +130,9 @@ struct SectorOutlookView: View {
             DataCache.write(page, key: OutlookPage.key(wanted), saved: saved)
             mood = page.mood
         } catch {
-            if !Task.isCancelled { message = error.localizedDescription }
+            if !Task.isCancelled {
+                message = step.isEmpty ? error.localizedDescription : "\(error.localizedDescription) Last step: \(step)."
+            }
         }
     }
 
@@ -192,9 +205,10 @@ struct SectorOutlookView: View {
                 ValueRow(title: "Inflation", value: String(format: "%.1f%%", report.inflationPct))
             }
             ForEach(report.local) { country in
-                ValueRow(title: "\(country.name) policy rate", subtitle: month(country.rateMonth),
+                ValueRow(title: "\(country.name) policy rate", subtitle: country.ratePct == nil ? nil : month(country.rateMonth),
                          value: country.ratePct.map { String(format: "%.2f%%", $0) } ?? "N/A")
-                ValueRow(title: "\(country.name) inflation", subtitle: "Year to \(month(country.inflationMonth))",
+                ValueRow(title: "\(country.name) inflation",
+                         subtitle: country.inflationPct == nil ? nil : "Year to \(month(country.inflationMonth))",
                          value: country.inflationPct.map { String(format: "%.1f%%", $0) } ?? "N/A")
             }
             ValueRow(title: report.local.count > 1 ? "Average rate change in a year" : "Rate change in a year",

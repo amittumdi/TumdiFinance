@@ -100,38 +100,63 @@ nonisolated struct CountryFigure: Codable, Sendable, Identifiable {
 /// Builds a region's history from Yahoo prices and each country's rates and inflation.
 nonisolated enum RegionData {
     static let minimumYears = 14
-    private static let bis = "https://stats.bis.org/api/v2/data/dataflow/BIS/"
-    /// A public copy of the BIS policy rates, used if the BIS itself does not answer.
+    private static let query = "https://stats.bis.org/api/v2/data/dataflow/BIS/"
+    private static let bulk = "https://data.bis.org/static/bulk/"
+    /// A public copy of the BIS policy rates.
     private static let rateMirror =
         "https://raw.githubusercontent.com/datasets/central-bank-policy-rates/main/data/monthly.csv"
 
+    /// `progress` names the step being worked on, so that a slow one can be seen.
     @concurrent
-    static func load(_ region: OutlookRegion) async throws -> MarketHistory {
+    static func load(_ region: OutlookRegion, progress: @escaping @Sendable (String) -> Void = { _ in })
+        async throws -> MarketHistory {
         if region == .usa { return try await SectorDataLoader.load() }
-
-        let symbols = Set(region.sectors.flatMap { $0.symbols } + region.marketSymbols)
-        let prices = await withTaskGroup(of: (String, [Int: Double]).self, returning: [String: [Int: Double]].self) { group in
-            for symbol in symbols {
-                group.addTask { (symbol, await monthEnds(symbol)) }
+        return try await withThrowingTaskGroup(of: MarketHistory.self, returning: MarketHistory.self) { group in
+            group.addTask { try await build(region, progress: progress) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: 150_000_000_000)
+                throw SectorDataError.timedOut
             }
-            var all: [String: [Int: Double]] = [:]
-            for await (symbol, series) in group { all[symbol] = series }
-            return all
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw SectorDataError.timedOut }
+            return first
+        }
+    }
+
+    @concurrent
+    private static func build(_ region: OutlookRegion, progress: @escaping @Sendable (String) -> Void)
+        async throws -> MarketHistory {
+        let symbols = Array(Set(region.sectors.flatMap { $0.symbols } + region.marketSymbols)).sorted()
+        var prices: [String: [Int: Double]] = [:]
+        // A few at a time: Yahoo slows down or refuses a flood of requests.
+        for start in stride(from: 0, to: symbols.count, by: 6) {
+            progress("Prices \(start) of \(symbols.count)")
+            let batch = symbols[start..<min(start + 6, symbols.count)]
+            await withTaskGroup(of: (String, [Int: Double]).self) { group in
+                for symbol in batch {
+                    group.addTask { (symbol, await HistoryService.monthly(symbol: symbol)) }
+                }
+                for await (symbol, series) in group { prices[symbol] = series }
+            }
+            try Task.checkCancellation()
         }
 
-        var rates: [[Int: Double]] = []
-        var priceIndices: [[Int: Double]] = []
+        var missing: [String] = []
+        progress("Interest rates")
+        let rates = await policyRates(region.countries.map { $0.code })
+        progress("Inflation")
+        let priceIndices = await consumerPrices(region.countries.map { $0.code })
         var figures: [CountryFigure] = []
         for country in region.countries {
-            let rate = try await policyRate(country.code)
-            let index = try await consumerPrices(country.code)
-            rates.append(rate)
-            priceIndices.append(index)
-            figures.append(figure(country.name, rate: rate, prices: index))
+            if rates[country.code] == nil { missing.append("\(country.name) interest rate") }
+            if priceIndices[country.code] == nil { missing.append("\(country.name) inflation") }
+            figures.append(figure(country.name, rate: rates[country.code] ?? [:], prices: priceIndices[country.code] ?? [:]))
         }
+        progress("Oil price")
         let oil = SectorDataLoader.parseFred(SectorDataLoader.text(
             try await SectorDataLoader.file(SectorDataLoader.fred + "WTISPLC", name: "oil.csv")))
 
+        progress("Working out the history")
         let today = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date())
         let thisMonth = (today.year ?? 0) * 100 + (today.month ?? 0)
         guard var history = assemble(
@@ -139,33 +164,122 @@ nonisolated enum RegionData {
             sectors: region.sectors.map { sector in
                 (code: sector.code, prices: composite(sector.symbols.map { prices[$0] ?? [:] }))
             },
-            before: thisMonth, rates: averageLevels(rates), inflation: composite(priceIndices), oil: oil)
-        else { throw SectorDataError.tooShort }
+            before: thisMonth,
+            rates: averageLevels(region.countries.compactMap { rates[$0.code] }),
+            inflation: composite(region.countries.compactMap { priceIndices[$0.code] }), oil: oil)
+        else {
+            throw SectorDataError.incomplete(prices.values.filter { !$0.isEmpty }.count, symbols.count)
+        }
         history.local = figures
+        history.missing = missing
         return history
     }
 
     // MARK: Country data
 
-    private static func policyRate(_ code: String) async throws -> [Int: Double] {
-        let address = bis + "WS_CBPOL/1.0/M.\(code)?format=csv"
-        if let data = try? await SectorDataLoader.file(address, name: "bis-rate-\(code).csv") {
-            let values = parseBIS(SectorDataLoader.text(data))
-            if !values.isEmpty { return values }
+    /// The public copy first; the BIS download file if that fails.
+    private static func policyRates(_ codes: [String]) async -> [String: [Int: Double]] {
+        var result: [String: [Int: Double]] = [:]
+        if let copy = try? await SectorDataLoader.file(rateMirror, name: "bis-rate-copy.csv") {
+            let text = SectorDataLoader.text(copy)
+            for code in codes {
+                let values = parseRateCopy(text, code: code)
+                if !values.isEmpty { result[code] = values }
+            }
         }
-        let copy = try await SectorDataLoader.file(rateMirror, name: "bis-rate-copy.csv")
-        let values = parseRateCopy(SectorDataLoader.text(copy), code: code)
-        guard !values.isEmpty else { throw SectorDataError.unreadable("interest rate") }
-        return values
+        if result.count < codes.count,
+           let zip = try? await SectorDataLoader.file(bulk + "WS_CBPOL_csv_col.zip", name: "bis-rate-col.zip"),
+           let csv = try? SectorDataLoader.unzipFirst(zip) {
+            result.merge(parseBISColumns(csv, areas: Set(codes), unit: nil)) { first, _ in first }
+        }
+        return result
     }
 
-    /// Consumer price index (2010 = 100) from the BIS long series.
-    private static func consumerPrices(_ code: String) async throws -> [Int: Double] {
-        let address = bis + "WS_LONG_CPI/1.0/M.\(code).628?format=csv"
-        let data = try await SectorDataLoader.file(address, name: "bis-cpi-\(code).csv")
-        let values = parseBIS(SectorDataLoader.text(data))
-        guard !values.isEmpty else { throw SectorDataError.unreadable("inflation") }
-        return values
+    /// Consumer price index (2010 = 100) from the BIS long series. The BIS download file first, because
+    /// its query service has been out of order; that service is tried for whatever is left.
+    private static func consumerPrices(_ codes: [String]) async -> [String: [Int: Double]] {
+        var result: [String: [Int: Double]] = [:]
+        if let zip = try? await SectorDataLoader.file(bulk + "WS_LONG_CPI_csv_col.zip", name: "bis-cpi-col.zip"),
+           let csv = try? SectorDataLoader.unzipFirst(zip) {
+            result = parseBISColumns(csv, areas: Set(codes), unit: "628")
+        }
+        for code in codes where result[code] == nil {
+            let address = query + "WS_LONG_CPI/1.0/M.\(code).628?format=csv"
+            if let data = try? await SectorDataLoader.file(address, name: "bis-cpi-\(code).csv") {
+                let values = parseBIS(SectorDataLoader.text(data))
+                if !values.isEmpty { result[code] = values }
+            }
+        }
+        return result
+    }
+
+    /// A BIS "column" file: one row per series with its attributes, then one column per period.
+    /// Returns the monthly values of the wanted countries.
+    static func parseBISColumns(_ data: Data, areas: Set<String>, unit: String?) -> [String: [Int: Double]] {
+        var result: [String: [Int: Double]] = [:]
+        var header = true
+        var frequencyAt = 0, areaAt = 0
+        var unitAt: Int?
+        var periods: [(column: Int, month: Int)] = []
+
+        var fields: [String] = []
+        var current: [UInt8] = []
+        var quoted = false
+        // Daily series are by far the longest rows and are not needed.
+        var skipping = false
+
+        func code(_ text: String) -> String { String(text.prefix { $0 != ":" }) }
+
+        func endField() {
+            fields.append(String(decoding: current, as: UTF8.self))
+            current.removeAll(keepingCapacity: true)
+            if !header && fields.count == frequencyAt + 1 && code(fields[frequencyAt]) != "M" { skipping = true }
+        }
+
+        func endRow() {
+            defer {
+                fields.removeAll(keepingCapacity: true)
+                current.removeAll(keepingCapacity: true)
+                skipping = false
+            }
+            guard !skipping else { return }
+            endField()
+            if header {
+                guard fields.count > 1 else { return }
+                let names = fields.map { $0.replacingOccurrences(of: "\u{FEFF}", with: "") }
+                frequencyAt = names.firstIndex { code($0) == "FREQ" } ?? 0
+                areaAt = names.firstIndex { code($0) == "REF_AREA" } ?? 0
+                unitAt = names.firstIndex { code($0) == "UNIT_MEASURE" }
+                for (i, name) in names.enumerated() where name.count == 7 {
+                    if let month = Self.monthKey(name) { periods.append((column: i, month: month)) }
+                }
+                header = false
+                return
+            }
+            guard !skipping, fields.count > max(areaAt, frequencyAt) else { return }
+            let area = code(fields[areaAt])
+            guard areas.contains(area) else { return }
+            if let unit, let unitAt, unitAt < fields.count, code(fields[unitAt]) != unit { return }
+            for period in periods where period.column < fields.count {
+                if let value = Double(fields[period.column]), value.isFinite {
+                    result[area, default: [:]][period.month] = value
+                }
+            }
+        }
+
+        for byte in data {
+            if byte == UInt8(ascii: "\"") {
+                quoted.toggle()
+            } else if !quoted && byte == UInt8(ascii: ",") {
+                if !skipping { endField() }
+            } else if !quoted && byte == UInt8(ascii: "\n") {
+                endRow()
+            } else if byte != UInt8(ascii: "\r") && !skipping {
+                current.append(byte)
+            }
+        }
+        if !fields.isEmpty || !current.isEmpty { endRow() }
+        return result
     }
 
     /// Reads the TIME_PERIOD and OBS_VALUE columns of a BIS download.
@@ -268,13 +382,6 @@ nonisolated enum RegionData {
             if !values.isEmpty { result[month] = values.reduce(0, +) / Double(values.count) }
         }
         return result
-    }
-
-    /// Month-end closes. The daily prices behind them are cached.
-    private static func monthEnds(_ symbol: String) async -> [Int: Double] {
-        guard let history = try? await HistoryService.history(symbol: symbol), history.isDaily else { return [:] }
-        return Dictionary(ScoreCard.monthEnds(history.bars).map { ($0.month, $0.close) },
-                          uniquingKeysWith: { _, last in last })
     }
 
     /// Lines the series up month by month. Sectors that are too young or look broken are left out.

@@ -13,7 +13,7 @@ nonisolated struct ForecastCall: Codable, Identifiable, Sendable {
     let made: Date
     /// The newest month of data the call was based on.
     let dataMonth: Int
-    let region: String
+    var region: String
     let method: Method
     let code: String
     let name: String
@@ -21,6 +21,8 @@ nonisolated struct ForecastCall: Codable, Identifiable, Sendable {
     let favoured: Bool
     /// Percentage points against the market over the 12 months after `month`.
     var result: Double?
+    /// Set when a call must not count, with the reason.
+    var note: String?
 
     var right: Bool? { result.map { favoured ? $0 > 0 : $0 <= 0 } }
 }
@@ -29,6 +31,21 @@ nonisolated struct ForecastBook: Codable, Sendable {
     /// Month, region and method already written down, even if there was nothing to call.
     var recorded: Set<String> = []
     var calls: [ForecastCall] = []
+    var format: Int?
+
+    /// Calls for other regions made before version 2 used US rates and inflation by mistake.
+    /// They stay visible, are not counted, and the month can be recorded again.
+    func corrected() -> ForecastBook {
+        guard (format ?? 1) < 2 else { return self }
+        var book = self
+        for i in book.calls.indices where book.calls[i].region != "USA" {
+            book.calls[i].region += " (old)"
+            book.calls[i].note = "Made with US figures by mistake. Not counted."
+        }
+        book.recorded = recorded.filter { $0.split(separator: "|").dropFirst().first == "USA" }
+        book.format = 2
+        return book
+    }
 }
 
 nonisolated enum ForecastLog {
@@ -41,6 +58,8 @@ nonisolated enum ForecastLog {
 
     /// Adds this month's calls. The first record of a month stands; later ones are ignored.
     static func add(_ report: OutlookReport, region: OutlookRegion, made: Date, to book: inout ForecastBook) {
+        // A call made with figures missing would not be a fair test.
+        guard report.missing.isEmpty else { return }
         let month = Self.month(of: made)
         func name(_ code: String) -> String { region.sectors.first { $0.code == code }?.name ?? code }
 
@@ -90,9 +109,9 @@ nonisolated enum ForecastLog {
 
     /// Nil if a log exists but cannot be read, so that it is not overwritten.
     static func read() -> ForecastBook? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return ForecastBook() }
+        guard FileManager.default.fileExists(atPath: file.path) else { return ForecastBook().corrected() }
         guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(ForecastBook.self, from: data)
+        return (try? JSONDecoder().decode(ForecastBook.self, from: data))?.corrected()
     }
 
     static func save(_ book: ForecastBook) {
@@ -117,7 +136,7 @@ nonisolated enum ForecastLog {
         }
         let report = try AnalogEngine.report(for: try await RegionData.load(region))
         let made = Date()
-        DataCache.write(OutlookPage(report: report, mood: []), key: key, saved: made)
+        DataCache.write(OutlookPage(report: report, mood: []), key: key, saved: OutlookPage.stamp(report, made: made))
         return (report, made)
     }
 }

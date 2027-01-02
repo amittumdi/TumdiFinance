@@ -75,7 +75,7 @@ nonisolated enum HistoryService {
             parts.path = path
             parts.queryItems = query
             guard let url = parts.url else { continue }
-            var request = URLRequest(url: url, timeoutInterval: 20)
+            var request = URLRequest(url: url, timeoutInterval: 12)
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
             if let (data, response) = try? await URLSession.shared.data(for: request),
                (response as? HTTPURLResponse)?.statusCode == 200 {
@@ -431,4 +431,59 @@ private nonisolated struct SplitResponse: Decodable {
         let denominator: Double
     }
     let chart: Chart
+}
+
+// MARK: - Month-end prices
+
+private nonisolated struct MonthlyResponse: Decodable {
+    nonisolated struct Chart: Decodable { let result: [Entry]? }
+    nonisolated struct Entry: Decodable {
+        let meta: Meta
+        let timestamp: [Double]?
+        let indicators: Indicators
+    }
+    nonisolated struct Meta: Decodable { let gmtoffset: Double? }
+    nonisolated struct Indicators: Decodable {
+        let quote: [Quote]?
+        let adjclose: [Adjusted]?
+    }
+    nonisolated struct Quote: Decodable { let close: [Double?]? }
+    nonisolated struct Adjusted: Decodable { let adjclose: [Double?]? }
+    let chart: Chart
+}
+
+extension HistoryService {
+    /// Month-end closes keyed yyyymm. About twenty times smaller than the daily history.
+    @concurrent
+    static func monthly(symbol: String) async -> [Int: Double] {
+        let key = "monthly-\(symbol)"
+        if let stored = DataCache.read([Int: Double].self, key: key, maxAge: DataCache.priceAge) {
+            return stored.value
+        }
+        let now = Int(Date().timeIntervalSince1970)
+        guard let raw = try? await data(path: "/v8/finance/chart/\(symbol)", query: [
+                  URLQueryItem(name: "period1", value: String(now - 40 * 31_557_600)),
+                  URLQueryItem(name: "period2", value: String(now)),
+                  URLQueryItem(name: "interval", value: "1mo"),
+                  URLQueryItem(name: "events", value: "div,splits")
+              ]),
+              let result = (try? JSONDecoder().decode(MonthlyResponse.self, from: raw))?.chart.result?.first,
+              let stamps = result.timestamp,
+              let closes = result.indicators.adjclose?.first?.adjclose ?? result.indicators.quote?.first?.close
+        else {
+            return DataCache.read([Int: Double].self, key: key, maxAge: 7 * 86_400)?.value ?? [:]
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        var months: [Int: Double] = [:]
+        for (stamp, close) in zip(stamps, closes) {
+            guard let close, close > 0 else { continue }
+            // A bar starts at local midnight on the 1st. Half a day of slack covers summer time.
+            let local = Date(timeIntervalSince1970: stamp + (result.meta.gmtoffset ?? 0) + 43_200)
+            let parts = calendar.dateComponents([.year, .month], from: local)
+            months[(parts.year ?? 0) * 100 + (parts.month ?? 0)] = close
+        }
+        if !months.isEmpty { DataCache.write(months, key: key) }
+        return months
+    }
 }
